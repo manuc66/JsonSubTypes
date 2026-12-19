@@ -14,6 +14,7 @@ public class JsonSubtypesWithPropertyConverterBuilder
     private readonly Type _baseType;
     private readonly Dictionary<string, TypeWithPropertyMatchingAttributes> _types = new();
     private Type? _fallbackType;
+    private Action<UnresolvedSubtypeInfo>? _onUnresolvedSubtype;
 
     private JsonSubtypesWithPropertyConverterBuilder(Type baseType)
     {
@@ -90,6 +91,12 @@ public class JsonSubtypesWithPropertyConverterBuilder
         return this;
     }
 
+    public JsonSubtypesWithPropertyConverterBuilder OnUnresolvedSubtype(Action<UnresolvedSubtypeInfo> onUnresolvedSubtype)
+    {
+        _onUnresolvedSubtype = onUnresolvedSubtype;
+        return this;
+    }
+
     [RequiresUnreferencedCode("JsonSubTypes.Text.Json uses reflection to create the subtype converter.")]
     [RequiresDynamicCode("JsonSubTypes.Text.Json uses reflection to create the subtype converter.")]
     public JsonConverter Build()
@@ -104,9 +111,11 @@ public class JsonSubtypesWithPropertyConverterBuilder
                 typeof(Type),
                 typeof(bool),
                 typeof(bool),
+                typeof(bool),
+                typeof(Action<UnresolvedSubtypeInfo>),
                 typeof(Assembly[])
             ], null)!;
         return (JsonConverter)constructor.Invoke(
-            [null, null, _types.Values.ToList(), _fallbackType, false, false, Array.Empty<Assembly>()]);
+            [null, null, _types.Values.ToList(), _fallbackType, false, false, false, _onUnresolvedSubtype, Array.Empty<Assembly>()]);
     }
 }

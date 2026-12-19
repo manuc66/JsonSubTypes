@@ -39,8 +39,26 @@ namespace JsonSubTypes
         private readonly NullableDictionary<object, Type> _subTypeMapping;
 
         // this constructor is part of the public api since it's protected and this class is public
-       protected internal JsonSubtypesByDiscriminatorValueConverter(Type baseType, string discriminatorProperty,
-            NullableDictionary<object, Type> subTypeMapping, bool serializeDiscriminatorProperty, bool addDiscriminatorFirst, Type fallbackType) : base(baseType, discriminatorProperty, fallbackType)
+        protected internal JsonSubtypesByDiscriminatorValueConverter(Type baseType, string discriminatorProperty,
+            NullableDictionary<object, Type> subTypeMapping, bool serializeDiscriminatorProperty, bool addDiscriminatorFirst, Type fallbackType)
+            : this(baseType, discriminatorProperty, subTypeMapping, serializeDiscriminatorProperty, addDiscriminatorFirst, fallbackType, false, null)
+        {
+        }
+
+        protected internal JsonSubtypesByDiscriminatorValueConverter(Type baseType, string discriminatorProperty,
+            NullableDictionary<object, Type> subTypeMapping, bool serializeDiscriminatorProperty, bool addDiscriminatorFirst, Type fallbackType, bool allowNameBasedResolution)
+            : this(baseType, discriminatorProperty, subTypeMapping, serializeDiscriminatorProperty, addDiscriminatorFirst, fallbackType, allowNameBasedResolution, null)
+        {
+        }
+
+        protected internal JsonSubtypesByDiscriminatorValueConverter(Type baseType, string discriminatorProperty,
+            NullableDictionary<object, Type> subTypeMapping, bool serializeDiscriminatorProperty, bool addDiscriminatorFirst, Type fallbackType, Action<UnresolvedSubtypeInfo> onUnresolvedSubtype)
+            : this(baseType, discriminatorProperty, subTypeMapping, serializeDiscriminatorProperty, addDiscriminatorFirst, fallbackType, false, onUnresolvedSubtype)
+        {
+        }
+
+        protected internal JsonSubtypesByDiscriminatorValueConverter(Type baseType, string discriminatorProperty,
+            NullableDictionary<object, Type> subTypeMapping, bool serializeDiscriminatorProperty, bool addDiscriminatorFirst, Type fallbackType, bool allowNameBasedResolution, Action<UnresolvedSubtypeInfo> onUnresolvedSubtype) : base(baseType, discriminatorProperty, fallbackType, allowNameBasedResolution, onUnresolvedSubtype)
         {
             _serializeDiscriminatorProperty = serializeDiscriminatorProperty;
             _subTypeMapping = subTypeMapping;

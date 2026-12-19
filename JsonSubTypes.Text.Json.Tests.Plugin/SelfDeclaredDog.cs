@@ -13,8 +13,7 @@ namespace JsonSubTypes.Text.Json.Tests.Plugin
     }
 
     // Self-declared without a discriminator value: resolved by type name in the registered
-    // assembly rather than by a discriminator value. Lives in an assembly with no value-mapped
-    // subtypes, so the name-based path stays active.
+    // assembly rather than by a discriminator value. Name-based resolution is opt-in since 3.0.0.
     [KnownSubTypeOf(typeof(SelfDeclaredCatBase))]
     public class SelfDeclaredCat : SelfDeclaredCatBase
     {

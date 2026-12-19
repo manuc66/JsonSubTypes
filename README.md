@@ -19,7 +19,7 @@ __JsonSubTypes__ is a discriminated Json sub-type Converter implementation for .
 
 The examples below use the Newtonsoft.Json package; the API is the same for `System.Text.Json`, so read them either way. If you are targeting `System.Text.Json`, then after these examples jump to the [System.Text.Json variant](#systemtextjson-variant) section, which explains the engines available there (`Build()` converter, `BuildResolver()`, AOT generator) and their differences and limitations.
 
-> **Security:** unless a subtype mapping is explicitly declared, the converter resolves subtypes by *name* from the JSON discriminator (only types assignable from the base are considered). See the [security section](#security) before exposing a name-based hierarchy to untrusted JSON.
+> **Security:** name-based subtype resolution is now opt-in (disabled by default). When no subtype mapping is declared and name-based resolution is not opted in, the converter does not resolve subtypes by name from the JSON discriminator. See the [security section](#security).
 
 ## DeserializeObject with custom type property name
 
@@ -235,9 +235,39 @@ settings.Converters.Add(JsonSubtypesWithPropertyConverterBuilder
     .Build());
 ```
 
+## Detecting unregistered subtypes
+
+When deserializing a polymorphic tree, `OnUnresolvedSubtype` lets you collect every JSON
+object whose subtype could not be resolved (unknown or missing discriminator value, or no
+matching property in property-presence mode), instead of relying on a "trap" fallback type.
+
+```cs
+var notifications = new List<UnresolvedSubtypeInfo>();
+settings.Converters.Add(JsonSubtypesConverterBuilder
+    .Of(typeof(IStep), "Type")
+    .SetFallbackSubtype(typeof(UnknownStepsTrap))
+    .RegisterSubtype(typeof(RegisteredStep), "RegisteredStep")
+    .OnUnresolvedSubtype(notifications.Add)
+    .Build());
+```
+
+The callback is invoked once per unresolved element, on the thread performing the
+deserialization. `UnresolvedSubtypeInfo` carries the parent type, the discriminator property
+name, the discriminator value read from the JSON, a `HasDiscriminator` flag (to distinguish a
+missing discriminator from an unknown value), and the fallback subtype that will be used
+(`null` when none is configured). Scalar discriminator values are exposed as `string`, `long`,
+`double` or `bool` (or `null`); objects/arrays are exposed as compact JSON text. If you share a
+converter across threads, the callback is invoked from multiple threads and must be thread-safe.
+The callback is inherited by nested resolvers during multi-level resolution (a nested converter
+with its own callback keeps its own). The same API is available on
+`JsonSubtypesWithPropertyConverterBuilder` and, for `System.Text.Json`, on
+`JsonSubtypesConverterBuilder`/`JsonSubtypesWithPropertyConverterBuilder` in the
+`JsonSubTypes.Text.Json` namespace; on `System.Text.Json`, `OnUnresolvedSubtype` requires
+`Build()` and is rejected by `BuildResolver()`/`BuildResolvers()`.
+
 ## System.Text.Json variant
 
-> **Status: experimental.** The `JsonSubTypes.Text.Json` package is a **release candidate** (`1.0.0-rc.x`) and not yet part of the project's stable offering. The code is fully tested (200 unit tests) and the API is complete, but the stable `1.0.0` release will follow once the package has been exercised in more real-world projects.
+> **Status: experimental.** The `JsonSubTypes.Text.Json` package is a **release candidate** (`1.0.0-rc.x`) and not yet part of the project's stable offering. The code is fully tested (219 unit tests) and the API is complete, but the stable `1.0.0` release will follow once the package has been exercised in more real-world projects.
 
 A variant of the library for `System.Text.Json` (.NET 8+) is available in the `JsonSubTypes.Text.Json` namespace and package. It supports the same attribute-driven and builder-driven API, adapted to `System.Text.Json` idioms.
 
@@ -382,7 +412,12 @@ public interface IExpression { }
 
 ### Security
 
-When a subtype is resolved by *name* — which happens for both packages **only when no subtype mapping is declared at all** (no `[KnownSubType]` attribute, no `RegisterSubtype` builder call) — the converter turns the JSON discriminator string into a type name and instantiates the matching type. Declaring a mapping at all switches the converter to that mapping, even when no entry matches; the name-based path is never used then.
+Name-based subtype resolution is now **opt-in**. By default, when no subtype mapping is declared at all (no `[KnownSubType]` attribute, no `RegisterSubtype` builder call), the converter does **not** resolve a concrete type from the discriminator string: deserialization falls back to the configured fallback subtype or base type and fails if the base type is abstract or an interface, instead of instantiating an arbitrary assignable type. To restore the previous behavior, opt in explicitly:
+
+- **Newtonsoft.Json**: pass `NameBasedResolutionMode.Unsafe` as the third constructor argument — `[JsonConverter(typeof(JsonSubtypes), "Kind", NameBasedResolutionMode.Unsafe)]` — or call `AllowUnsafeNameBasedResolution()` on the builder. Referencing `Unsafe` (or the obsolete builder method) emits a build warning.
+- **System.Text.Json**: set `NameBasedResolution = NameBasedResolutionMode.Unsafe` on the attribute, or call `AllowUnsafeNameBasedResolution()` on the builder. Referencing `Unsafe` (or the obsolete builder method) emits a build warning.
+
+When opted in, the converter turns the JSON discriminator string into a type name and instantiates the matching type. Declaring a mapping at all switches the converter to that mapping, even when no entry matches; the name-based path is never used then.
 
 Only types assignable from the polymorphic base type can be resolved, but any such type present in the base type's assembly (for Newtonsoft.Json) or in that assembly plus any assembly named by a `[KnownSubTypeOtherAssembly]` attribute on the base type (for `System.Text.Json`) can be instantiated with attacker-controlled JSON. Do **not** expose a name-based hierarchy to untrusted JSON without validating the payload upstream; prefer explicit `[KnownSubType]` or builder mappings whenever the discriminator can come from outside your own code.
 

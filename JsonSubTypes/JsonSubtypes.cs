@@ -41,19 +41,23 @@ namespace JsonSubTypes
     /// <summary>
     /// A JSON converter that deserializes a polymorphic hierarchy from a discriminator property.
     /// The concrete subtype is resolved from an explicit mapping (<see cref="KnownSubTypeAttribute"/>)
-    /// or, when no mapping is declared, by matching the discriminator string against a type name.
+    /// or, when no mapping is declared and name-based resolution is opted in, by matching the
+    /// discriminator string against a type name.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Name-based resolution (used only when no <see cref="KnownSubTypeAttribute"/> mapping is
-    /// declared) instantiates the type whose name matches the discriminator, provided it is
-    /// assignable from the polymorphic base type and lives in the base type's assembly. Any such
-    /// type present in that assembly can be instantiated with attacker-controlled JSON.
+    /// Name-based resolution (disabled by default; opt in only with the unsafe
+    /// <see cref="NameBasedResolutionMode"/> option or
+    /// <see cref="JsonSubtypesConverterBuilder.AllowUnsafeNameBasedResolution"/>) is used only when no
+    /// <see cref="KnownSubTypeAttribute"/> mapping is declared. It instantiates
+    /// the type whose name matches the discriminator, provided it is assignable from the polymorphic
+    /// base type and lives in the base type's assembly. Any such type present in that assembly can
+    /// be instantiated with attacker-controlled JSON.
     /// </para>
     /// <para>
-    /// Do not expose a name-based hierarchy to untrusted JSON without validating the payload
-    /// upstream; prefer an explicit <see cref="KnownSubTypeAttribute"/> mapping whenever the
-    /// discriminator can come from outside your own code.
+    /// Do not opt in to name-based resolution for a hierarchy exposed to untrusted JSON without
+    /// validating the payload upstream; prefer an explicit <see cref="KnownSubTypeAttribute"/> mapping
+    /// whenever the discriminator can come from outside your own code.
     /// </para>
     /// </remarks>
     public class JsonSubtypes : JsonConverter
@@ -97,6 +101,9 @@ namespace JsonSubTypes
         }
 
         protected readonly string JsonDiscriminatorPropertyName;
+        protected readonly bool AllowNameBasedResolution;
+
+        internal Action<UnresolvedSubtypeInfo> OnUnresolvedSubtype { get; set; }
 
         [ThreadStatic] private static bool _isInsideRead;
 
@@ -130,9 +137,21 @@ namespace JsonSubTypes
         {
         }
 
-        public JsonSubtypes(string jsonDiscriminatorPropertyName)
+        public JsonSubtypes(string jsonDiscriminatorPropertyName) : this(jsonDiscriminatorPropertyName, false)
+        {
+        }
+
+#pragma warning disable CS0618
+        public JsonSubtypes(string jsonDiscriminatorPropertyName, NameBasedResolutionMode nameBasedResolution)
+            : this(jsonDiscriminatorPropertyName, nameBasedResolution == NameBasedResolutionMode.Unsafe)
+#pragma warning restore CS0618
+        {
+        }
+
+        protected JsonSubtypes(string jsonDiscriminatorPropertyName, bool allowNameBasedResolution)
         {
             JsonDiscriminatorPropertyName = jsonDiscriminatorPropertyName;
+            AllowNameBasedResolution = allowNameBasedResolution;
         }
 
         public override bool CanConvert(Type objectType)
@@ -260,7 +279,8 @@ namespace JsonSubTypes
             return jObjectReader;
         }
 
-        private Type ResolveType(JObject jObject, Type parentType, JsonSerializer serializer)
+        private Type ResolveType(JObject jObject, Type parentType, JsonSerializer serializer,
+            Action<UnresolvedSubtypeInfo> onUnresolvedSubtype = null)
         {
             Type resolvedType;
             if (JsonDiscriminatorPropertyName == null)
@@ -272,7 +292,34 @@ namespace JsonSubTypes
                 resolvedType = GetTypeFromDiscriminatorValue(jObject, parentType, serializer);
             }
 
-            return resolvedType ?? GetFallbackSubType(parentType);
+            if (resolvedType != null)
+            {
+                return resolvedType;
+            }
+
+            Type fallbackSubtype = GetFallbackSubType(parentType);
+            NotifyUnresolvedSubtype(jObject, parentType, fallbackSubtype, OnUnresolvedSubtype ?? onUnresolvedSubtype);
+            return fallbackSubtype;
+        }
+
+        private void NotifyUnresolvedSubtype(JObject jObject, Type parentType, Type fallbackSubtype,
+            Action<UnresolvedSubtypeInfo> onUnresolvedSubtype)
+        {
+            if (onUnresolvedSubtype == null)
+            {
+                return;
+            }
+
+            object discriminatorValue = null;
+            bool hasDiscriminator = false;
+            if (TryGetDiscriminatorToken(jObject, out JToken discriminatorToken))
+            {
+                hasDiscriminator = true;
+                discriminatorValue = NormalizeDiscriminatorValue(discriminatorToken);
+            }
+
+            onUnresolvedSubtype(new UnresolvedSubtypeInfo(parentType, JsonDiscriminatorPropertyName,
+                discriminatorValue, hasDiscriminator, fallbackSubtype));
         }
 
         private Type GetType(JObject jObject, Type parentType, JsonSerializer serializer)
@@ -298,7 +345,7 @@ namespace JsonSubTypes
             var jsonConverterCollection = serializer.Converters.OfType<JsonSubtypes>().Where(c => c != this).ToList();
             while (currentTypeResolver != null && currentTypeResolver != lastTypeResolver)
             {
-                targetType = currentTypeResolver.ResolveType(jObject, targetType, serializer);
+                targetType = currentTypeResolver.ResolveType(jObject, targetType, serializer, OnUnresolvedSubtype);
                 if (!visitedTypes.Add(targetType))
                 {
                     break;
@@ -414,14 +461,44 @@ namespace JsonSubTypes
 #endif
         }
 
-        private Type GetTypeFromDiscriminatorValue(JObject jObject, Type parentType, JsonSerializer serializer)
+        private bool TryGetDiscriminatorToken(JObject jObject, out JToken discriminatorToken)
         {
-            if (!TryGetValueInJson(jObject, JsonDiscriminatorPropertyName, out var discriminatorValue))
+            if (JsonDiscriminatorPropertyName == null)
             {
-                discriminatorValue = jObject.SelectToken(JsonDiscriminatorPropertyName);
+                discriminatorToken = null;
+                return false;
             }
 
-            if (discriminatorValue == null)
+            if (!TryGetValueInJson(jObject, JsonDiscriminatorPropertyName, out discriminatorToken))
+            {
+                discriminatorToken = jObject.SelectToken(JsonDiscriminatorPropertyName);
+            }
+
+            return discriminatorToken != null;
+        }
+
+        private static object NormalizeDiscriminatorValue(JToken discriminatorToken)
+        {
+            switch (discriminatorToken.Type)
+            {
+                case JTokenType.Null:
+                case JTokenType.Undefined:
+                    return null;
+                case JTokenType.String:
+                    return discriminatorToken.Value<string>();
+                case JTokenType.Integer:
+                case JTokenType.Float:
+                    return discriminatorToken.ToObject<object>();
+                case JTokenType.Boolean:
+                    return discriminatorToken.Value<bool>();
+                default:
+                    return discriminatorToken.ToString(Formatting.None);
+            }
+        }
+
+        private Type GetTypeFromDiscriminatorValue(JObject jObject, Type parentType, JsonSerializer serializer)
+        {
+            if (!TryGetDiscriminatorToken(jObject, out JToken discriminatorValue))
             {
                 return null;
             }
@@ -430,6 +507,11 @@ namespace JsonSubTypes
             if (typeMapping.Entries().Any())
             {
                 return GetTypeFromMapping(typeMapping, discriminatorValue, serializer);
+            }
+
+            if (!AllowNameBasedResolution)
+            {
+                return null;
             }
 
             return GetTypeByName(discriminatorValue.Value<string>(), ToTypeInfo(parentType));

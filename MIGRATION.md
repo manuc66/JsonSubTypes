@@ -2,6 +2,41 @@
 
 How to move between the packages and engines. Each section shows the same scenario before and after, and lists what actually changes in behaviour — not what would be nice to change.
 
+## Migrating to JsonSubTypes 3.0.0 / JsonSubTypes.Text.Json 1.0.0-rc.5
+
+### Name-based subtype resolution is now opt-in
+
+When no explicit subtype mapping is declared (`[KnownSubType]` / `[JsonSubTypes.KnownSubType]`, `RegisterSubtype`, property-presence attributes or `RegisterSubtypeWithProperty`), the converter no longer turns the JSON discriminator into a type name by default.
+
+**If the hierarchy declares explicit mappings:** nothing changes.
+
+**If your code relied on implicit name-based resolution:** deserialization now behaves as follows:
+
+- abstract/interface base type with no fallback throws (`JsonSerializationException` on Newtonsoft.Json, `JsonException` on System.Text.Json);
+- concrete base type with no fallback deserializes as the **base type** (no exception; subtype members are not populated);
+- a configured fallback subtype is used instead of matching the discriminator by name.
+
+Prefer replacing implicit resolution with explicit mappings. If name-based resolution is intentional and the discriminator is trusted or validated upstream, opt in explicitly (this emits a `CS0618` obsolete warning):
+
+```csharp
+// Newtonsoft.Json attribute
+[JsonConverter(typeof(JsonSubtypes), "Kind", NameBasedResolutionMode.Unsafe)]
+
+// Newtonsoft.Json builder
+JsonSubtypesConverterBuilder.Of<Animal>("Kind").AllowUnsafeNameBasedResolution().Build();
+
+// System.Text.Json attribute
+[JsonSubTypeConverter(typeof(JsonSubtypes<Animal>), "Kind", NameBasedResolution = NameBasedResolutionMode.Unsafe)]
+
+// System.Text.Json builder or direct converter
+JsonSubtypesConverterBuilder.Of<Animal>("Kind").AllowUnsafeNameBasedResolution().Build();
+new JsonSubtypes<Animal>("Kind", NameBasedResolutionMode.Unsafe);
+```
+
+### Detecting unresolved subtypes
+
+`OnUnresolvedSubtype` is available on the builders of both packages (`.OnUnresolvedSubtype(info => ...)`) and reports each element whose subtype could not be resolved, with its parent type, discriminator name/value, presence flag and fallback. This is useful during migration to find discriminators that relied on implicit name resolution. On System.Text.Json it is supported by `Build()`; `BuildResolver()` / `BuildResolvers()` reject it with `NotSupportedException`. See the “Detecting unregistered subtypes” section of the README.
+
 ## Newtonsoft.Json → JsonSubTypes.Text.Json (converter)
 
 The two packages share the same configuration model (attributes and `JsonSubtypesConverterBuilder`), so most code moves over line by line.
@@ -55,7 +90,7 @@ Behaviour that actually differs — check your tests against these:
 - **`MaxDepth` needs one more level** because the write path round-trips through a `JsonDocument`.
 - **Fallback paths are narrower**: serializing the base type directly or an unknown discriminator uses a reflection-based path that honors `[JsonIgnore]`, `[JsonPropertyName]`, naming policy and `DefaultIgnoreCondition`, but not per-property `[JsonConverter]`, `[JsonInclude]` fields, `required` members or parameterized constructors.
 - **Cross-assembly subtypes** require opt-in: `[KnownSubTypeOtherAssembly("AssemblyName")]` on the base type; Newtonsoft never supported them.
-- **Security**: the name-based resolution warning in the README applies to both; see the [security section](./#security) there.
+- **Security**: name-based resolution is opt-in in both packages (`NameBasedResolutionMode.Unsafe`); see the [security section](./#security) in the README and the 3.0.0 migration notes above.
 
 ## Between the System.Text.Json engines
 
