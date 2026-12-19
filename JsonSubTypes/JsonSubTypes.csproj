@@ -37,5 +37,6 @@
     <None Include="..\README.md" Pack="true" PackagePath="\"/>
     <None Include="..\CHANGELOG.md" Pack="true" PackagePath="\"/>
     <None Include="..\LICENSE" Pack="true" PackagePath="\"/>
+    <None Include="..\icon.png" Pack="true" PackagePath="\" Visible="false"/>
   </ItemGroup>
 </Project>
