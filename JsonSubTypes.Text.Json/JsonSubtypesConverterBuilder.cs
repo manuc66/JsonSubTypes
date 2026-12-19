@@ -61,6 +61,7 @@ public class JsonSubtypesConverterBuilder
     /// </summary>
     public JsonSubtypesConverterBuilder RegisterSubtypeAssembly(Assembly assembly)
     {
+        ArgumentNullException.ThrowIfNull(assembly);
         _additionalAssemblies.Add(assembly);
         ScanForSelfDeclaredSubtypes(assembly);
         return this;
@@ -85,7 +86,18 @@ public class JsonSubtypesConverterBuilder
         {
             foreach (KnownSubTypeOfAttribute attribute in type.GetCustomAttributes<KnownSubTypeOfAttribute>(inherit: false))
             {
-                if (attribute.BaseType == _baseType && attribute.DiscriminatorValue != null)
+                if (attribute.BaseType != _baseType)
+                {
+                    continue;
+                }
+
+                if (!_baseType.IsAssignableFrom(type) || type.IsAbstract || type.IsInterface || type.IsGenericTypeDefinition)
+                {
+                    throw new InvalidOperationException(
+                        $"{type.FullName} declares [KnownSubTypeOf(typeof({_baseType.FullName}))] but is not a concrete subtype of {_baseType.FullName}.");
+                }
+
+                if (attribute.DiscriminatorValue != null)
                 {
                     _subTypeMapping.Add(attribute.DiscriminatorValue, type);
                 }
@@ -187,7 +199,7 @@ public class JsonSubtypesConverterBuilder
         }
 
         Type converterType = typeof(JsonSubtypes<>).MakeGenericType(_baseType);
-        ConstructorInfo constructor = converterType.GetConstructor(
+        ConstructorInfo? constructor = converterType.GetConstructor(
             BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null,
             [
                 typeof(string),
@@ -199,7 +211,13 @@ public class JsonSubtypesConverterBuilder
                 typeof(bool),
                 typeof(Action<UnresolvedSubtypeInfo>),
                 typeof(Assembly[])
-            ], null)!;
+            ], null);
+        if (constructor == null)
+        {
+            throw new InvalidOperationException(
+                $"Unable to locate the expected internal constructor of {converterType.FullName}. The builder and converter constructor signatures are out of sync.");
+        }
+
         return (JsonConverter)constructor.Invoke(
         [
             _discriminatorProperty, _subTypeMapping, null, _fallbackType,
