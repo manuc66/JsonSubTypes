@@ -27,7 +27,7 @@ namespace JsonSubTypes.Text.Json;
 /// base type maps to the ignore-unrecognized behavior, any other value throws
 /// <see cref="NotSupportedException"/> at build time;</item>
 /// <item>the discriminator property is always serialized: a read-only configuration (without
-/// <see cref="JsonSubtypesConverterBuilder.SerializeDiscriminatorProperty"/>) or a discriminator
+/// <see cref="JsonSubtypesConverterBuilder.SerializeDiscriminatorProperty()"/>) or a discriminator
 /// written last (<see cref="JsonSubtypesConverterBuilder.SerializeDiscriminatorProperty(bool)"/>
 /// with <c>false</c>) is refused;</item>
 /// <item>the discriminator is always written first, and only for runtime types that are
