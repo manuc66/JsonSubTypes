@@ -7,4 +7,11 @@ namespace JsonSubTypes.Text.Json.Tests.Shared
     {
         public string? Kind { get; set; }
     }
+
+    // Base used for name-only self-declared plugin resolution from a runtime-registered
+    // assembly; it has no explicit value mapping in the plugin assembly.
+    public class SelfDeclaredNameOnlyBase
+    {
+        public string? Kind { get; set; }
+    }
 }

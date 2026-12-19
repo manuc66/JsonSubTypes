@@ -88,6 +88,16 @@ namespace JsonSubTypes.Tests
         {
         }
 
+        public class EmptyPropertyBase
+        {
+            public string Name { get; set; }
+        }
+
+        [KnownSubTypeWithPropertyOf(typeof(EmptyPropertyBase), "")]
+        public class EmptyPropertySubtype : EmptyPropertyBase
+        {
+        }
+
         // --- RegisterSubtypeAssembly validation ---
 
         [Test]
@@ -137,6 +147,75 @@ namespace JsonSubTypes.Tests
                     .RegisterSubtypeAssembly(typeof(NotAPresenceSubtype).Assembly));
 
             Assert.That(exception.Message, Does.Contain(nameof(NotAPresenceSubtype)));
+        }
+
+        [Test]
+        public void RegisterSubtypeAssembly_OnPropertyBuilder_RejectsEmptyPropertyName()
+        {
+            var exception = Assert.Throws<InvalidOperationException>(() =>
+                JsonSubtypesWithPropertyConverterBuilder.Of<EmptyPropertyBase>()
+                    .RegisterSubtypeAssembly(typeof(EmptyPropertySubtype).Assembly));
+
+            Assert.That(exception.Message, Does.Contain(nameof(EmptyPropertySubtype)));
+            Assert.That(exception.Message, Does.Contain("without a property name"));
+        }
+
+        [Test]
+        public void RegisterSubtypeAssembly_SkipsTypesThatCannotBeLoaded()
+        {
+            var assembly = new PartiallyLoadableAssembly(
+                [null, typeof(SelfDeclaredDog), typeof(SelfDeclaredEmployee)]);
+
+            var valueOptions = new JsonSerializerOptions();
+            valueOptions.Converters.Add(JsonSubtypesConverterBuilder
+                .Of<SelfDeclaredBase>("Kind")
+                .RegisterSubtypeAssembly(assembly)
+                .Build());
+            var dog = JsonSerializer.Deserialize<SelfDeclaredBase>(
+                "{\"Kind\":\"Dog\",\"CanBark\":true}", valueOptions);
+            Assert.That(dog, Is.InstanceOf<SelfDeclaredDog>());
+
+            var propertyOptions = new JsonSerializerOptions();
+            propertyOptions.Converters.Add(JsonSubtypesWithPropertyConverterBuilder
+                .Of<SelfDeclaredEmployeeBase>()
+                .RegisterSubtypeAssembly(assembly)
+                .Build());
+            var employee = JsonSerializer.Deserialize<SelfDeclaredEmployeeBase>(
+                "{\"FirstName\":\"A\",\"JobTitle\":\"Dev\"}", propertyOptions);
+            Assert.That(employee, Is.InstanceOf<SelfDeclaredEmployee>());
+        }
+
+        [Test]
+        public void RegisterSubtypeAssembly_NameBasedResolution_SearchesRegisteredAssembly()
+        {
+            var options = new JsonSerializerOptions();
+#pragma warning disable CS0618
+            options.Converters.Add(JsonSubtypesConverterBuilder
+                .Of<SelfDeclaredNameOnlyBase>("Kind")
+                .RegisterSubtypeAssembly(typeof(SelfDeclaredNameOnlyDog).Assembly)
+                .AllowUnsafeNameBasedResolution()
+                .Build());
+#pragma warning restore CS0618
+
+            var result = JsonSerializer.Deserialize<SelfDeclaredNameOnlyBase>(
+                $"{{\"Kind\":\"{typeof(SelfDeclaredNameOnlyDog).FullName}\",\"Name\":\"Rex\",\"CanBark\":true}}",
+                options);
+
+            Assert.That(result, Is.InstanceOf<SelfDeclaredNameOnlyDog>());
+            var dog = (SelfDeclaredNameOnlyDog)result!;
+            Assert.That(dog.Name, Is.EqualTo("Rex"));
+            Assert.That(dog.CanBark, Is.True);
+        }
+
+        [Test]
+        public void OtherAssemblyAttribute_WithUnsafeOptIn_ResolvesByName()
+        {
+            _ = typeof(PluginDog);
+            var result = JsonSerializer.Deserialize<SharedAnimal>(
+                $"{{\"Kind\":\"{typeof(PluginDog).FullName}\",\"CanBark\":true}}");
+
+            Assert.That(result, Is.InstanceOf<PluginDog>());
+            Assert.That(((PluginDog)result!).CanBark, Is.True);
         }
 
         [Test]
@@ -228,6 +307,11 @@ namespace JsonSubTypes.Tests
                 converter.RegisterDynamicSubtype("dog", typeof(UnrelatedBase)));
             Assert.Throws<ArgumentException>(() =>
                 converter.RegisterDynamicSubtype("dog", typeof(AbstractSelfDeclaredSubtype)));
+
+            var invalidType = Assert.Throws<ArgumentException>(() =>
+                converter.RegisterDynamicSubtype("dog", typeof(UnrelatedBase)));
+            Assert.That(invalidType!.Message, Does.Contain(nameof(UnrelatedBase)));
+            Assert.That(invalidType.Message, Does.Contain(typeof(SelfDeclaredBase).FullName!));
         }
 
         [Test]
