@@ -1,0 +1,25 @@
+{
+  "stryker-config": {
+    "project": "JsonSubTypes.Text.Json.csproj",
+    "target-framework": "net10.0",
+    "configuration": "Release",
+    "mutate": [
+      "**/*.cs",
+      "!**/obj/**/*.cs",
+      "!**/bin/**/*.cs"
+    ],
+    "reporters": [
+      "progress",
+      "cleartext",
+      "json",
+      "html"
+    ],
+    "thresholds": {
+      "high": 95,
+      "low": 90,
+      "break": 90
+    },
+    "concurrency": 4,
+    "coverage-analysis": "off"
+  }
+}

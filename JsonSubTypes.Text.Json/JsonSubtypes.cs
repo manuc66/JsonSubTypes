@@ -32,13 +32,13 @@ public class JsonSubTypeConverterAttribute : JsonConverterAttribute
 
     public JsonSubTypeConverterAttribute(Type converterType, string? discriminatorPropertyName) : base(IsJsonSubtypes(converterType) ? null! : converterType)
     {
-        _converterType = IsJsonSubtypes(converterType) ? converterType : null;
+        _converterType = converterType;
         DiscriminatorPropertyName = discriminatorPropertyName;
     }
 
     public JsonSubTypeConverterAttribute(Type converterType) : base(IsJsonSubtypes(converterType) ? null! : converterType)
     {
-        _converterType = IsJsonSubtypes(converterType) ? converterType : null;
+        _converterType = converterType;
     }
 
     // Convenience constructors: they close the generic JsonSubtypes<T> converter over the
@@ -61,15 +61,23 @@ public class JsonSubTypeConverterAttribute : JsonConverterAttribute
     [RequiresDynamicCode("JsonSubTypes.Text.Json uses reflection to create subtype converters.")]
     public override JsonConverter CreateConverter(Type typeToConvert)
     {
+        if (ConverterType is { } customConverterType)
+        {
+            if (customConverterType.IsGenericTypeDefinition)
+            {
+                customConverterType = customConverterType.MakeGenericType(typeToConvert);
+            }
+
+            return (JsonConverter)Activator.CreateInstance(customConverterType)!;
+        }
+
         Type converterType = _converterType ?? typeof(JsonSubtypes<>);
         if (converterType.IsGenericTypeDefinition)
         {
             converterType = converterType.MakeGenericType(typeToConvert);
         }
 
-        return DiscriminatorPropertyName == null
-            ? (JsonConverter)Activator.CreateInstance(converterType, null, NameBasedResolution)!
-            : (JsonConverter)Activator.CreateInstance(converterType, DiscriminatorPropertyName, NameBasedResolution)!;
+        return (JsonConverter)Activator.CreateInstance(converterType, DiscriminatorPropertyName, NameBasedResolution)!;
     }
 }
 
@@ -289,7 +297,7 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
 
     public override T? Read(ref Utf8JsonReader reader, Type objectType, JsonSerializerOptions serializer)
     {
-        return ReadJson(ref reader, objectType, serializer);
+        return (T?)ReadJson(ref reader, objectType, serializer);
     }
 
     public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions serializer)
@@ -437,7 +445,7 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
         [
             .. type
                 .GetProperties(BindingFlags.Instance | BindingFlags.Public)
-                .Where(p => p.GetMethod != null && !p.GetMethod.IsAbstract)
+                .Where(p => p.GetMethod != null && !p.GetMethod.IsAbstract && p.GetIndexParameters().Length == 0)
                 .Select(p =>
                 {
                     JsonPropertyNameAttribute? nameAttribute = p.GetCustomAttribute<JsonPropertyNameAttribute>();
@@ -529,7 +537,7 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
     private static readonly ConcurrentDictionary<Type, Func<object>>
         BaseTypeFactoryCache = new();
 
-    private static T? ReadPlainObject(JsonElement jObject, Type targetType, JsonSerializerOptions serializer)
+    private static object ReadPlainObject(JsonElement jObject, Type targetType, JsonSerializerOptions serializer)
     {
         object instance;
         try
@@ -546,7 +554,7 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
         Action<object, JsonElement, JsonSerializerOptions> readerFn =
             BaseTypeObjectReaderCache.GetOrAdd(targetType, static type => BuildBaseTypeObjectReader(type));
         readerFn(instance, jObject, serializer);
-        return (T)instance;
+        return instance;
     }
 
     private static Action<object, JsonElement, JsonSerializerOptions> BuildBaseTypeObjectReader(Type type)
@@ -556,6 +564,7 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
             .. type
                 .GetProperties(BindingFlags.Instance | BindingFlags.Public)
                 .Where(p => p.SetMethod != null && !p.SetMethod.IsStatic &&
+                            p.GetIndexParameters().Length == 0 &&
                             !IsIgnoredOnRead(p.GetCustomAttribute<JsonIgnoreAttribute>()))
         ];
 
@@ -578,7 +587,7 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
         };
     }
 
-    private T? ReadJson(ref Utf8JsonReader reader, Type objectType, JsonSerializerOptions serializer)
+    private object? ReadJson(ref Utf8JsonReader reader, Type objectType, JsonSerializerOptions serializer)
     {
         while (reader.TokenType == JsonTokenType.Comment)
         {
@@ -599,7 +608,7 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
                     throw new JsonException($"Impossible to read JSON array to fill type: {objectType.Name}");
                 }
 
-                return (T)ReadArray(ref reader, objectType, elementType, serializer);
+                return ReadArray(ref reader, objectType, elementType, serializer);
             }
             default:
                 throw new JsonException($"Unrecognized token: {reader.TokenType}");
@@ -647,7 +656,7 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
         return genericTypeArguments.FirstOrDefault();
     }
 
-    private T? ReadObject(ref Utf8JsonReader reader, Type objectType, JsonSerializerOptions serializer)
+    private object? ReadObject(ref Utf8JsonReader reader, Type objectType, JsonSerializerOptions serializer)
     {
         JsonDocument jObject = JsonDocument.ParseValue(ref reader);
 
@@ -663,7 +672,7 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
             return ReadPlainObject(jObject.RootElement, targetType, serializer);
         }
 
-        return (T?)JsonSerializer.Deserialize(jObject.RootElement, targetType, serializer);
+        return JsonSerializer.Deserialize(jObject.RootElement, targetType, serializer);
     }
 
     Type IJsonSubtypes.GetType(JsonDocument jObject, Type parentType, JsonSerializerOptions jsonSerializerOptions,
@@ -779,7 +788,8 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
 
             if (converterType.IsGenericType &&
                 converterType.GenericTypeArguments.Length > 0 &&
-                typeof(T).IsAssignableFrom(converterType.GenericTypeArguments[0]))
+                (typeof(T).IsAssignableFrom(converterType.GenericTypeArguments[0]) ||
+                 target.IsAssignableFrom(converterType.GenericTypeArguments[0])))
             {
                 return AttributeResolverCache.GetOrAdd((typeof(T), target),
                     static key => CreateTypeResolver(key.Item2));

@@ -267,7 +267,7 @@ with its own callback keeps its own). The same API is available on
 
 ## System.Text.Json variant
 
-> **Status: experimental.** The `JsonSubTypes.Text.Json` package is a **release candidate** (`1.0.0-rc.x`) and not yet part of the project's stable offering. The code is fully tested (219 unit tests) and the API is complete, but the stable `1.0.0` release will follow once the package has been exercised in more real-world projects.
+> **Status: experimental.** The `JsonSubTypes.Text.Json` package is a **release candidate** (`1.0.0-rc.x`) and not yet part of the project's stable offering. The code is covered by unit tests, FsCheck property-based tests and Stryker.NET mutation testing (264 tests, mutation score above 95%) and the API is complete, but the stable `1.0.0` release will follow once the package has been exercised in more real-world projects.
 
 A variant of the library for `System.Text.Json` (.NET 8+) is available in the `JsonSubTypes.Text.Json` namespace and package. It supports the same attribute-driven and builder-driven API, adapted to `System.Text.Json` idioms.
 
@@ -517,6 +517,18 @@ var options = new JsonSerializerOptions { TypeInfoResolver = ShapeJsonContext.De
 var json = JsonSerializer.Serialize<Shape>(new Circle { Radius = 2 }, options);
 // {"$type":"circle","Radius":2}
 ```
+### Property-based and mutation tests
+
+`JsonSubTypes.Text.Json.Tests` contains FsCheck property-based tests (`FsCheckPropertyTests.cs`) and a Stryker.NET configuration (`stryker-config.json`). Mutation testing is configured to fail below a 90% mutation score:
+
+```bash
+dotnet tool restore
+cd JsonSubTypes.Text.Json.Tests
+dotnet stryker --config-file stryker-config.json
+```
+
+Coverage-based test filtering is disabled in the Stryker configuration to avoid false survivors caused by the converter's static reflection caches.
+
 ## 💖 Support this project
 If this project helped you save money or time or simply makes your life also easier, you can give me a cup of coffee =)
 

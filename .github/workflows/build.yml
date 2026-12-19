@@ -78,6 +78,26 @@ jobs:
       - name: Run the native Aot sample
         run: ./JsonSubTypes.Text.Json.Aot.Sample/bin/Release/net8.0/linux-x64/publish/JsonSubTypes.Text.Json.Aot.Sample
 
+  mutation:
+    # Stryker.NET mutation testing for the System.Text.Json converter, gated by the
+    # threshold in JsonSubTypes.Text.Json.Tests/stryker-config.json (break at 90%).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            10.0.x
+
+      - name: Restore .NET tools
+        run: dotnet tool restore
+
+      - name: Run Stryker.NET mutation tests (JsonSubTypes.Text.Json)
+        working-directory: JsonSubTypes.Text.Json.Tests
+        run: dotnet stryker --config-file stryker-config.json --skip-version-check
+
   framework:
     # The Newtonsoft library targets net35/40/45/46/47 (.NET Framework), which runs
     # only on Windows, so its test suite stays on a Windows agent.
