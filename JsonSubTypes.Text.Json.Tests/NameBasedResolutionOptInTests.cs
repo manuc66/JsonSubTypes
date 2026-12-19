@@ -43,6 +43,40 @@ namespace JsonSubTypes.Tests.TextJsonNameBasedResolution
     {
     }
 
+#pragma warning disable CS0618
+    [JsonSubTypeConverterWithNameBasedResolution(typeof(JsonSubtypes<TypeOnlyBase>))]
+#pragma warning restore CS0618
+    public class TypeOnlyBase
+    {
+        public string Kind { get; set; }
+    }
+
+#pragma warning disable CS0618
+    [JsonSubTypeConverterWithNameBasedResolution("Kind")]
+#pragma warning restore CS0618
+    public abstract class StringCtorBase
+    {
+        public string Kind { get; set; }
+    }
+
+    public class StringCtorSub : StringCtorBase
+    {
+    }
+
+#pragma warning disable CS0618
+    [JsonSubTypeConverterWithNameBasedResolution]
+#pragma warning restore CS0618
+    [KnownSubTypeWithProperty(typeof(PropertyPresenceSub), "Flag")]
+    public class PropertyPresenceBase
+    {
+        public string Kind { get; set; }
+    }
+
+    public class PropertyPresenceSub : PropertyPresenceBase
+    {
+        public bool Flag { get; set; }
+    }
+
     [TestFixture]
     public class NameBasedResolutionOptInTests
     {
@@ -67,6 +101,30 @@ namespace JsonSubTypes.Tests.TextJsonNameBasedResolution
             var value = JsonSerializer.Deserialize<OptInBase>(Payload(typeof(OptInSub)));
 
             Assert.IsInstanceOf<OptInSub>(value);
+        }
+
+        [Test]
+        public void NameBasedResolutionOptInAttributeTypeOnlyConstructor()
+        {
+            var value = JsonSerializer.Deserialize<TypeOnlyBase>("{\"Kind\":\"x\"}");
+
+            Assert.AreEqual("x", value.Kind);
+        }
+
+        [Test]
+        public void NameBasedResolutionOptInAttributeDiscriminatorConstructor()
+        {
+            var value = JsonSerializer.Deserialize<StringCtorBase>(Payload(typeof(StringCtorSub)));
+
+            Assert.IsInstanceOf<StringCtorSub>(value);
+        }
+
+        [Test]
+        public void NameBasedResolutionOptInAttributeParameterlessConstructor()
+        {
+            var value = JsonSerializer.Deserialize<PropertyPresenceBase>("{\"Flag\":true}");
+
+            Assert.IsInstanceOf<PropertyPresenceSub>(value);
         }
 
 #pragma warning disable CS0618

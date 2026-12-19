@@ -67,6 +67,32 @@ namespace JsonSubTypes.Tests.NewtonsoftNameBasedResolution
             Assert.IsInstanceOf<OptInSub>(value);
         }
 
+        [Test]
+        public void ParameterlessOptInConverterCanBeInstantiated()
+        {
+#pragma warning disable CS0618
+            var converter = new JsonSubtypesWithNameBasedResolution();
+#pragma warning restore CS0618
+
+            Assert.IsInstanceOf<JsonSubtypes>(converter);
+        }
+
+        [Test]
+        public void LegacySixArgumentConverterConstructorRemainsAvailable()
+        {
+            var converter = new LegacyConstructorConverter();
+
+            Assert.IsInstanceOf<JsonSubtypesByDiscriminatorValueConverter>(converter);
+        }
+
+        private sealed class LegacyConstructorConverter : JsonSubtypesByDiscriminatorValueConverter
+        {
+            public LegacyConstructorConverter()
+                : base(typeof(BuilderBase), "Kind", new NullableDictionary<object, Type>(), false, true, null)
+            {
+            }
+        }
+
 #pragma warning disable CS0618
         [Test]
         public void NameBasedResolutionOptInByBuilder()
