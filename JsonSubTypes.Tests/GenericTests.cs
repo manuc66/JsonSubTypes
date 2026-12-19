@@ -21,7 +21,9 @@ namespace JsonSubTypes.Tests
 		
     }
 
-    [JsonConverter(typeof(JsonSubtypes), "ResultType")]
+    #pragma warning disable CS0618
+    [JsonConverter(typeof(JsonSubtypes), "ResultType", NameBasedResolutionMode.Unsafe)]
+    #pragma warning restore CS0618
     //[JsonSubtypes.KnownSubType(typeof(SomeInteger), "SomeInteger")]
     //[JsonSubtypes.KnownSubType(typeof(SomeText), "SomeText")]
     public abstract class Some<T> : IResult

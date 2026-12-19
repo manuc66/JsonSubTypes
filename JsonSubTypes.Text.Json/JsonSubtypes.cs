@@ -23,6 +23,13 @@ public class JsonSubTypeConverterAttribute : JsonConverterAttribute
 
     public string? DiscriminatorPropertyName { get; }
 
+    /// <summary>
+    /// Opts in to name-based subtype resolution when no explicit subtype mapping is declared.
+    /// Defaults to <see cref="NameBasedResolutionMode.None"/>; only the unsafe mode enables
+    /// name-based resolution and referencing it emits a build warning.
+    /// </summary>
+    public NameBasedResolutionMode NameBasedResolution { get; set; }
+
     public JsonSubTypeConverterAttribute(Type converterType, string? discriminatorPropertyName) : base(IsJsonSubtypes(converterType) ? null! : converterType)
     {
         _converterType = IsJsonSubtypes(converterType) ? converterType : null;
@@ -61,8 +68,8 @@ public class JsonSubTypeConverterAttribute : JsonConverterAttribute
         }
 
         return DiscriminatorPropertyName == null
-            ? (JsonConverter)Activator.CreateInstance(converterType)!
-            : (JsonConverter)Activator.CreateInstance(converterType, DiscriminatorPropertyName)!;
+            ? (JsonConverter)Activator.CreateInstance(converterType, null, NameBasedResolution)!
+            : (JsonConverter)Activator.CreateInstance(converterType, DiscriminatorPropertyName, NameBasedResolution)!;
     }
 }
 
@@ -124,20 +131,23 @@ internal interface IJsonSubtypes
 /// <summary>
 /// A JSON converter that deserializes a polymorphic hierarchy from a discriminator property.
 /// The concrete subtype is resolved from an explicit mapping (<see cref="KnownSubTypeAttribute"/>)
-/// or, when no mapping is declared, by matching the discriminator string against a type name.
+/// or, when no mapping is declared and name-based resolution is opted in, by matching the
+/// discriminator string against a type name.
 /// </summary>
 /// <remarks>
 /// <para>
-/// Name-based resolution (used only when no <see cref="KnownSubTypeAttribute"/> mapping is
-/// declared) instantiates the type whose name matches the discriminator, provided it is
-/// assignable from the polymorphic base type and lives in the base type's assembly or in an
-/// assembly registered via <see cref="JsonSubTypesTypeResolution"/>. Any such type present in
-/// those assemblies can be instantiated with attacker-controlled JSON.
+/// Name-based resolution (disabled by default; opt in only with the unsafe
+/// <see cref="NameBasedResolutionMode"/> option on <see cref="JsonSubTypeConverterAttribute"/> or
+/// <see cref="JsonSubtypesConverterBuilder.AllowUnsafeNameBasedResolution"/>) is used only when no
+/// <see cref="KnownSubTypeAttribute"/> mapping is declared. It instantiates the type whose name
+/// matches the discriminator, provided it is assignable from the polymorphic base type and lives in
+/// the base type's assembly or in an assembly registered via <see cref="JsonSubTypesTypeResolution"/>.
+/// Any such type present in those assemblies can be instantiated with attacker-controlled JSON.
 /// </para>
 /// <para>
-/// Do not expose a name-based hierarchy to untrusted JSON without validating the payload
-/// upstream; prefer an explicit <see cref="KnownSubTypeAttribute"/> mapping whenever the
-/// discriminator can come from outside your own code.
+/// Do not opt in to name-based resolution for a hierarchy exposed to untrusted JSON without
+/// validating the payload upstream; prefer an explicit <see cref="KnownSubTypeAttribute"/> mapping
+/// whenever the discriminator can come from outside your own code.
 /// </para>
 /// </remarks>
 public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
@@ -169,17 +179,30 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
     private readonly NullableDictionary<object, Type>? _subTypeMapping;
     private readonly List<TypeWithPropertyMatchingAttributes>? _typesByPropertyPresence;
     private readonly Type? _fallbackType;
+    private readonly bool _allowNameBasedResolution;
     private readonly bool _serializeDiscriminatorProperty;
     private readonly bool _addDiscriminatorFirst;
     private readonly Dictionary<Type, object?>? _runtimeTypeToDiscriminator;
 
-    public JsonSubtypes()
+    public JsonSubtypes() : this(null, false)
     {
     }
 
-    public JsonSubtypes(string? jsonDiscriminatorPropertyName)
+    public JsonSubtypes(string? jsonDiscriminatorPropertyName) : this(jsonDiscriminatorPropertyName, false)
+    {
+    }
+
+#pragma warning disable CS0618
+    public JsonSubtypes(string? jsonDiscriminatorPropertyName, NameBasedResolutionMode nameBasedResolution)
+        : this(jsonDiscriminatorPropertyName, nameBasedResolution == NameBasedResolutionMode.Unsafe)
+#pragma warning restore CS0618
+    {
+    }
+
+    private JsonSubtypes(string? jsonDiscriminatorPropertyName, bool allowNameBasedResolution)
     {
         JsonDiscriminatorPropertyName = jsonDiscriminatorPropertyName;
+        _allowNameBasedResolution = allowNameBasedResolution;
         _serializeDiscriminatorProperty = jsonDiscriminatorPropertyName != null;
         _addDiscriminatorFirst = true;
     }
@@ -189,7 +212,8 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
         List<TypeWithPropertyMatchingAttributes>? typesByPropertyPresence,
         Type? fallbackType,
         bool serializeDiscriminatorProperty,
-        bool addDiscriminatorFirst) : this(jsonDiscriminatorPropertyName)
+        bool addDiscriminatorFirst,
+        bool allowNameBasedResolution = false) : this(jsonDiscriminatorPropertyName, allowNameBasedResolution)
     {
         _subTypeMapping = subTypeMapping;
         _typesByPropertyPresence = typesByPropertyPresence;
@@ -695,7 +719,8 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
         }
 
         return (IJsonSubtypes)Activator.CreateInstance(converterType,
-            attribute.DiscriminatorPropertyName)!;
+            attribute.DiscriminatorPropertyName,
+            attribute.NameBasedResolution)!;
     }
 
     private Type? GetTypeByPropertyPresence(JsonDocument jObject, Type parentType,
@@ -763,6 +788,11 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
         if (typeMapping.Entries().Any())
         {
             return GetTypeFromMapping(typeMapping, discriminatorValue, jsonSerializerOptions);
+        }
+
+        if (!_allowNameBasedResolution)
+        {
+            return null;
         }
 
         string? discriminatorStringValue = discriminatorValue.ValueKind switch

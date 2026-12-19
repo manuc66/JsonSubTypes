@@ -6,13 +6,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### JsonSubTypes
+#### Changed
+- **Breaking:** name-based subtype resolution is now **opt-in**. When no explicit subtype mapping is declared (no `[KnownSubType]` / `RegisterSubtype`), the converter no longer resolves a concrete type from the discriminator string by default. To restore the previous behavior, pass the obsolete `NameBasedResolutionMode.Unsafe` as the third `JsonConverter` argument (e.g. `[JsonConverter(typeof(JsonSubtypes), "Kind", NameBasedResolutionMode.Unsafe)]`), or call the obsolete `AllowUnsafeNameBasedResolution()` on the builder. This hardens the default against type-instantiation from untrusted input.
+#### Security
+- Name-based resolution (CWE-470) is now disabled by default; explicit opt-in is required and emits a build warning in every usage.
+
 ### JsonSubTypes.Text.Json
 #### Added
 - New `JsonSubTypeConverterAttribute` convenience constructors that close the generic `JsonSubtypes<T>` converter over the annotated type, so the base type does not need to be repeated: `[JsonSubTypeConverter("Kind")]` instead of `[JsonSubTypeConverter(typeof(JsonSubtypes<Animal>), "Kind")]`.
+- New `NameBasedResolutionMode` enum (`None` default, obsolete `Unsafe`), `NameBasedResolution` property on `JsonSubTypeConverterAttribute`, `JsonSubtypes<T>(string?, NameBasedResolutionMode)` constructor, and obsolete `AllowUnsafeNameBasedResolution()` method on `JsonSubtypesConverterBuilder` to opt in to unsafe name-based subtype resolution when no explicit mapping is declared.
 #### Changed
+- **Breaking:** name-based subtype resolution is now **opt-in** (default `None`). When no explicit subtype mapping is declared, the converter no longer resolves a concrete type from the discriminator string by default. To restore the previous behavior, set `NameBasedResolution = NameBasedResolutionMode.Unsafe` on the attribute, pass `NameBasedResolutionMode.Unsafe` to the `JsonSubtypes<T>` constructor, or call the obsolete `AllowUnsafeNameBasedResolution()` builder method. This hardens the default against type-instantiation from untrusted input.
 - Renamed `FallBackSubTypeAttribute` to `FallbackSubTypeAttribute` and `FallBackToNearestAncestor()` to `FallbackToNearestAncestor()` for consistent capitalization. The `FallBack*` names still work in `JsonSubTypes` (Newtonsoft), which keeps its historical API.
 #### Fixed
 - The attribute-based converter now writes the discriminator on serialization, as documented: the attribute's `CreateConverter` override was previously bypassed by `System.Text.Json` (the converter was built through its parameterless constructor), so the discriminator was only read, never written. The attribute now routes through `CreateConverter`, which also activates the discriminator-injection write path for registered subtypes.
+#### Security
+- Name-based resolution (CWE-470) is now disabled by default; explicit opt-in is required and emits a build warning in every usage.
 
 ## [2.2.0] - 2026-10-07
 
