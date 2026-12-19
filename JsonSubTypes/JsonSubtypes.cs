@@ -103,6 +103,8 @@ namespace JsonSubTypes
         protected readonly string JsonDiscriminatorPropertyName;
         protected readonly bool AllowNameBasedResolution;
 
+        internal Action<UnresolvedSubtypeInfo> OnUnresolvedSubtype { get; set; }
+
         [ThreadStatic] private static bool _isInsideRead;
 
         [ThreadStatic] private static JsonReader _reader;
@@ -277,7 +279,8 @@ namespace JsonSubTypes
             return jObjectReader;
         }
 
-        private Type ResolveType(JObject jObject, Type parentType, JsonSerializer serializer)
+        private Type ResolveType(JObject jObject, Type parentType, JsonSerializer serializer,
+            Action<UnresolvedSubtypeInfo> onUnresolvedSubtype = null)
         {
             Type resolvedType;
             if (JsonDiscriminatorPropertyName == null)
@@ -289,7 +292,34 @@ namespace JsonSubTypes
                 resolvedType = GetTypeFromDiscriminatorValue(jObject, parentType, serializer);
             }
 
-            return resolvedType ?? GetFallbackSubType(parentType);
+            if (resolvedType != null)
+            {
+                return resolvedType;
+            }
+
+            Type fallbackSubtype = GetFallbackSubType(parentType);
+            NotifyUnresolvedSubtype(jObject, parentType, fallbackSubtype, OnUnresolvedSubtype ?? onUnresolvedSubtype);
+            return fallbackSubtype;
+        }
+
+        private void NotifyUnresolvedSubtype(JObject jObject, Type parentType, Type fallbackSubtype,
+            Action<UnresolvedSubtypeInfo> onUnresolvedSubtype)
+        {
+            if (onUnresolvedSubtype == null)
+            {
+                return;
+            }
+
+            object discriminatorValue = null;
+            bool hasDiscriminator = false;
+            if (TryGetDiscriminatorToken(jObject, out JToken discriminatorToken))
+            {
+                hasDiscriminator = true;
+                discriminatorValue = NormalizeDiscriminatorValue(discriminatorToken);
+            }
+
+            onUnresolvedSubtype(new UnresolvedSubtypeInfo(parentType, JsonDiscriminatorPropertyName,
+                discriminatorValue, hasDiscriminator, fallbackSubtype));
         }
 
         private Type GetType(JObject jObject, Type parentType, JsonSerializer serializer)
@@ -315,7 +345,7 @@ namespace JsonSubTypes
             var jsonConverterCollection = serializer.Converters.OfType<JsonSubtypes>().Where(c => c != this).ToList();
             while (currentTypeResolver != null && currentTypeResolver != lastTypeResolver)
             {
-                targetType = currentTypeResolver.ResolveType(jObject, targetType, serializer);
+                targetType = currentTypeResolver.ResolveType(jObject, targetType, serializer, OnUnresolvedSubtype);
                 if (!visitedTypes.Add(targetType))
                 {
                     break;
@@ -431,14 +461,44 @@ namespace JsonSubTypes
 #endif
         }
 
-        private Type GetTypeFromDiscriminatorValue(JObject jObject, Type parentType, JsonSerializer serializer)
+        private bool TryGetDiscriminatorToken(JObject jObject, out JToken discriminatorToken)
         {
-            if (!TryGetValueInJson(jObject, JsonDiscriminatorPropertyName, out var discriminatorValue))
+            if (JsonDiscriminatorPropertyName == null)
             {
-                discriminatorValue = jObject.SelectToken(JsonDiscriminatorPropertyName);
+                discriminatorToken = null;
+                return false;
             }
 
-            if (discriminatorValue == null)
+            if (!TryGetValueInJson(jObject, JsonDiscriminatorPropertyName, out discriminatorToken))
+            {
+                discriminatorToken = jObject.SelectToken(JsonDiscriminatorPropertyName);
+            }
+
+            return discriminatorToken != null;
+        }
+
+        private static object NormalizeDiscriminatorValue(JToken discriminatorToken)
+        {
+            switch (discriminatorToken.Type)
+            {
+                case JTokenType.Null:
+                case JTokenType.Undefined:
+                    return null;
+                case JTokenType.String:
+                    return discriminatorToken.Value<string>();
+                case JTokenType.Integer:
+                case JTokenType.Float:
+                    return discriminatorToken.ToObject<object>();
+                case JTokenType.Boolean:
+                    return discriminatorToken.Value<bool>();
+                default:
+                    return discriminatorToken.ToString(Formatting.None);
+            }
+        }
+
+        private Type GetTypeFromDiscriminatorValue(JObject jObject, Type parentType, JsonSerializer serializer)
+        {
+            if (!TryGetDiscriminatorToken(jObject, out JToken discriminatorValue))
             {
                 return null;
             }
