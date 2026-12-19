@@ -6,3 +6,8 @@ updates:
     interval: daily
     time: "04:00"
   open-pull-requests-limit: 10
+  ignore:
+    # The CI SDK ships Roslyn 5.12; Microsoft.CodeAnalysis.CSharp 5.13+ cannot load as an analyzer (CS9057).
+    - dependency-name: "Microsoft.CodeAnalysis.CSharp"
+      versions:
+        - ">= 5.13.0"
