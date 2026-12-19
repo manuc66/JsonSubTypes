@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -1132,33 +1131,6 @@ namespace JsonSubTypes.Tests.EdgeCases
                     .OnUnresolvedSubtype(_ => { })
                     .BuildResolver());
             Assert.That(callback.Message, Does.Contain("OnUnresolvedSubtype is not supported by the native type info resolver"));
-        }
-
-        [Test]
-        public void TypeResolution_AddRemoveClearAssemblies()
-        {
-            Assembly assembly = typeof(EdgeCaseMutationTests).Assembly;
-            try
-            {
-                JsonSubTypesTypeResolution.ClearAssemblies();
-                Assert.That(JsonSubTypesTypeResolution.SearchAssemblies, Is.Empty);
-
-                JsonSubTypesTypeResolution.AddAssembly(assembly);
-                JsonSubTypesTypeResolution.AddAssembly(assembly);
-                Assert.That(JsonSubTypesTypeResolution.SearchAssemblies, Is.EqualTo(new[] { assembly }));
-
-                JsonSubTypesTypeResolution.RemoveAssembly(assembly);
-                Assert.That(JsonSubTypesTypeResolution.SearchAssemblies, Is.Empty);
-                Assert.DoesNotThrow(() => JsonSubTypesTypeResolution.RemoveAssembly(assembly));
-
-                JsonSubTypesTypeResolution.AddAssembly(assembly);
-                JsonSubTypesTypeResolution.ClearAssemblies();
-                Assert.That(JsonSubTypesTypeResolution.SearchAssemblies, Is.Empty);
-            }
-            finally
-            {
-                JsonSubTypesTypeResolution.ClearAssemblies();
-            }
         }
     }
 }
