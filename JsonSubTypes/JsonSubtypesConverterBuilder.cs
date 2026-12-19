@@ -84,8 +84,8 @@ namespace JsonSubTypes
             return SetFallbackSubtype(typeof(T));
         }
 
-        [Obsolete("Name-based resolution instantiates arbitrary assignable types from untrusted input. Prefer explicit [KnownSubType] mappings. Only enable when the discriminator is trusted or validated upstream.")]
-        public JsonSubtypesConverterBuilder AllowNameBasedResolution()
+        [Obsolete("Unsafe name-based resolution instantiates arbitrary assignable types from untrusted input. Prefer explicit [KnownSubType] mappings. Only enable when the discriminator is trusted or validated upstream.")]
+        public JsonSubtypesConverterBuilder AllowUnsafeNameBasedResolution()
         {
             _allowNameBasedResolution = true;
             return this;

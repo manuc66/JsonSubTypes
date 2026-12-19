@@ -23,7 +23,7 @@ namespace JsonSubTypes.Tests.TextJsonNameBasedResolution
     }
 
     #pragma warning disable CS0618
-    [JsonSubTypeConverterWithNameBasedResolution(typeof(JsonSubtypes<OptInBase>), "Kind")]
+    [JsonSubTypeConverter(typeof(JsonSubtypes<OptInBase>), "Kind", NameBasedResolution = NameBasedResolutionMode.Unsafe)]
     #pragma warning restore CS0618
     public abstract class OptInBase
     {
@@ -44,7 +44,7 @@ namespace JsonSubTypes.Tests.TextJsonNameBasedResolution
     }
 
 #pragma warning disable CS0618
-    [JsonSubTypeConverterWithNameBasedResolution(typeof(JsonSubtypes<TypeOnlyBase>))]
+    [JsonSubTypeConverter(typeof(JsonSubtypes<TypeOnlyBase>), NameBasedResolution = NameBasedResolutionMode.Unsafe)]
 #pragma warning restore CS0618
     public class TypeOnlyBase
     {
@@ -52,7 +52,7 @@ namespace JsonSubTypes.Tests.TextJsonNameBasedResolution
     }
 
 #pragma warning disable CS0618
-    [JsonSubTypeConverterWithNameBasedResolution("Kind")]
+    [JsonSubTypeConverter("Kind", NameBasedResolution = NameBasedResolutionMode.Unsafe)]
 #pragma warning restore CS0618
     public abstract class StringCtorBase
     {
@@ -64,7 +64,7 @@ namespace JsonSubTypes.Tests.TextJsonNameBasedResolution
     }
 
 #pragma warning disable CS0618
-    [JsonSubTypeConverterWithNameBasedResolution]
+    [JsonSubTypeConverter(NameBasedResolution = NameBasedResolutionMode.Unsafe)]
 #pragma warning restore CS0618
     [KnownSubTypeWithProperty(typeof(PropertyPresenceSub), "Flag")]
     public class PropertyPresenceBase
@@ -133,7 +133,7 @@ namespace JsonSubTypes.Tests.TextJsonNameBasedResolution
         {
             JsonConverter converter = JsonSubtypesConverterBuilder
                 .Of<BuilderBase>("Kind")
-                .AllowNameBasedResolution()
+                .AllowUnsafeNameBasedResolution()
                 .Build();
             var options = new JsonSerializerOptions();
             options.Converters.Add(converter);

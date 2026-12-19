@@ -21,7 +21,7 @@ namespace JsonSubTypes.Tests.NewtonsoftNameBasedResolution
     }
 
     #pragma warning disable CS0618
-    [JsonConverter(typeof(JsonSubtypesWithNameBasedResolution), "Kind")]
+    [JsonConverter(typeof(JsonSubtypes), "Kind", NameBasedResolutionMode.Unsafe)]
     #pragma warning restore CS0618
     public abstract class OptInBase
     {
@@ -68,10 +68,10 @@ namespace JsonSubTypes.Tests.NewtonsoftNameBasedResolution
         }
 
         [Test]
-        public void ParameterlessOptInConverterCanBeInstantiated()
+        public void NameBasedResolutionOptInByConstructor()
         {
 #pragma warning disable CS0618
-            var converter = new JsonSubtypesWithNameBasedResolution();
+            var converter = new JsonSubtypes("Kind", NameBasedResolutionMode.Unsafe);
 #pragma warning restore CS0618
 
             Assert.IsInstanceOf<JsonSubtypes>(converter);
@@ -99,7 +99,7 @@ namespace JsonSubTypes.Tests.NewtonsoftNameBasedResolution
         {
             var converter = JsonSubtypesConverterBuilder
                 .Of<BuilderBase>("Kind")
-                .AllowNameBasedResolution()
+                .AllowUnsafeNameBasedResolution()
                 .Build();
             var settings = new JsonSerializerSettings { Converters = { converter } };
 

@@ -177,7 +177,7 @@ namespace JsonSubTypes.Tests
         }
 
         #pragma warning disable CS0618
-        [JsonSubTypeConverterWithNameBasedResolution(typeof(JsonSubtypes<OpenAnimal>), "ClassName")]
+        [JsonSubTypeConverter(typeof(JsonSubtypes<OpenAnimal>), "ClassName", NameBasedResolution = NameBasedResolutionMode.Unsafe)]
         #pragma warning restore CS0618
         public class OpenAnimal
         {

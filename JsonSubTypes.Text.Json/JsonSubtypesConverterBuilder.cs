@@ -97,13 +97,13 @@ public class JsonSubtypesConverterBuilder
     }
 
     /// <summary>
-    /// Opts in to name-based subtype resolution when no explicit subtype mapping is declared.
+    /// Opts in to unsafe name-based subtype resolution when no explicit subtype mapping is declared.
     /// By default name-based resolution is disabled: only explicitly registered or attributed
     /// subtypes can be deserialized. Enable this only when you trust the discriminator value
     /// or have validated the payload upstream.
     /// </summary>
-    [Obsolete("Name-based resolution instantiates arbitrary assignable types from untrusted input. Prefer explicit [KnownSubType] mappings. Only enable when the discriminator is trusted or validated upstream.")]
-    public JsonSubtypesConverterBuilder AllowNameBasedResolution()
+    [Obsolete("Unsafe name-based resolution instantiates arbitrary assignable types from untrusted input. Prefer explicit [KnownSubType] mappings. Only enable when the discriminator is trusted or validated upstream.")]
+    public JsonSubtypesConverterBuilder AllowUnsafeNameBasedResolution()
     {
         _allowNameBasedResolution = true;
         return this;

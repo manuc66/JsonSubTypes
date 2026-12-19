@@ -46,9 +46,9 @@ namespace JsonSubTypes
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Name-based resolution (disabled by default; opt in with the obsolete
-    /// <see cref="JsonSubtypesWithNameBasedResolution"/> or
-    /// <see cref="JsonSubtypesConverterBuilder.AllowNameBasedResolution"/>) is used only when no
+    /// Name-based resolution (disabled by default; opt in only with the unsafe
+    /// <see cref="NameBasedResolutionMode"/> option or
+    /// <see cref="JsonSubtypesConverterBuilder.AllowUnsafeNameBasedResolution"/>) is used only when no
     /// <see cref="KnownSubTypeAttribute"/> mapping is declared. It instantiates
     /// the type whose name matches the discriminator, provided it is assignable from the polymorphic
     /// base type and lives in the base type's assembly. Any such type present in that assembly can
@@ -136,6 +136,13 @@ namespace JsonSubTypes
         }
 
         public JsonSubtypes(string jsonDiscriminatorPropertyName) : this(jsonDiscriminatorPropertyName, false)
+        {
+        }
+
+#pragma warning disable CS0618
+        public JsonSubtypes(string jsonDiscriminatorPropertyName, NameBasedResolutionMode nameBasedResolution)
+            : this(jsonDiscriminatorPropertyName, nameBasedResolution == NameBasedResolutionMode.Unsafe)
+#pragma warning restore CS0618
         {
         }
 
@@ -686,23 +693,6 @@ namespace JsonSubTypes
 #else
             return typeInfo?.AsType();
 #endif
-        }
-    }
-
-    /// <summary>
-    /// Variant of <see cref="JsonSubtypes"/> that opts in to name-based subtype resolution when no
-    /// explicit subtype mapping is declared. Use only when the discriminator is trusted or
-    /// validated upstream; prefer an explicit <see cref="JsonSubtypes.KnownSubTypeAttribute"/> mapping.
-    /// </summary>
-    [Obsolete("Name-based resolution instantiates arbitrary assignable types from untrusted input. Prefer explicit [KnownSubType] mappings. Only enable when the discriminator is trusted or validated upstream.")]
-    public class JsonSubtypesWithNameBasedResolution : JsonSubtypes
-    {
-        public JsonSubtypesWithNameBasedResolution() : base(null, true)
-        {
-        }
-
-        public JsonSubtypesWithNameBasedResolution(string jsonDiscriminatorPropertyName) : base(jsonDiscriminatorPropertyName, true)
-        {
         }
     }
 }

@@ -384,8 +384,8 @@ public interface IExpression { }
 
 Name-based subtype resolution is now **opt-in**. By default, when no subtype mapping is declared at all (no `[KnownSubType]` attribute, no `RegisterSubtype` builder call), the converter does **not** resolve a concrete type from the discriminator string: deserialization falls back to the configured fallback subtype or base type and fails if the base type is abstract or an interface, instead of instantiating an arbitrary assignable type. To restore the previous behavior, opt in explicitly:
 
-- **Newtonsoft.Json**: use the obsolete `JsonSubtypesWithNameBasedResolution` converter type — `[JsonConverter(typeof(JsonSubtypesWithNameBasedResolution), "Kind")]` — or call `AllowNameBasedResolution()` on the builder.
-- **System.Text.Json**: use the obsolete `JsonSubTypeConverterWithNameBasedResolutionAttribute` — `[JsonSubTypeConverterWithNameBasedResolution("Kind")]` — or call `AllowNameBasedResolution()` on the builder.
+- **Newtonsoft.Json**: pass `NameBasedResolutionMode.Unsafe` as the third constructor argument — `[JsonConverter(typeof(JsonSubtypes), "Kind", NameBasedResolutionMode.Unsafe)]` — or call `AllowUnsafeNameBasedResolution()` on the builder. Referencing `Unsafe` (or the obsolete builder method) emits a build warning.
+- **System.Text.Json**: set `NameBasedResolution = NameBasedResolutionMode.Unsafe` on the attribute, or call `AllowUnsafeNameBasedResolution()` on the builder. Referencing `Unsafe` (or the obsolete builder method) emits a build warning.
 
 When opted in, the converter turns the JSON discriminator string into a type name and instantiates the matching type. Declaring a mapping at all switches the converter to that mapping, even when no entry matches; the name-based path is never used then.
 
