@@ -22,7 +22,9 @@ namespace JsonSubTypes.Tests.TextJsonNameBasedResolution
         }
     }
 
-    [JsonSubTypeConverter(typeof(JsonSubtypes<OptInBase>), "Kind", AllowNameBasedResolution = true)]
+    #pragma warning disable CS0618
+    [JsonSubTypeConverterWithNameBasedResolution(typeof(JsonSubtypes<OptInBase>), "Kind")]
+    #pragma warning restore CS0618
     public abstract class OptInBase
     {
         public string Kind { get; set; }

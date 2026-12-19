@@ -176,7 +176,9 @@ namespace JsonSubTypes.Tests
             Assert.IsInstanceOf<BuilderArtist>(artist);
         }
 
-        [JsonSubTypeConverter(typeof(JsonSubtypes<OpenAnimal>), "ClassName", AllowNameBasedResolution = true)]
+        #pragma warning disable CS0618
+        [JsonSubTypeConverterWithNameBasedResolution(typeof(JsonSubtypes<OpenAnimal>), "ClassName")]
+        #pragma warning restore CS0618
         public class OpenAnimal
         {
             public string ClassName { get; set; }

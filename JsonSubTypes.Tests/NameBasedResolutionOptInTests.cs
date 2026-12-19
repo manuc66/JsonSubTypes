@@ -20,7 +20,9 @@ namespace JsonSubTypes.Tests.NewtonsoftNameBasedResolution
         }
     }
 
-    [JsonConverter(typeof(JsonSubtypes), "Kind", true)]
+    #pragma warning disable CS0618
+    [JsonConverter(typeof(JsonSubtypesWithNameBasedResolution), "Kind")]
+    #pragma warning restore CS0618
     public abstract class OptInBase
     {
         public string Kind { get; set; }
