@@ -22,6 +22,7 @@ public class JsonSubtypesConverterBuilder
     private bool _ignoreUnrecognizedTypeDiscriminators;
     private bool _fallBackToNearestAncestor;
     private bool _allowNameBasedResolution;
+    private Action<UnresolvedSubtypeInfo>? _onUnresolvedSubtype;
 
     private JsonSubtypesConverterBuilder(Type baseType, string discriminatorProperty)
     {
@@ -59,6 +60,17 @@ public class JsonSubtypesConverterBuilder
     public JsonSubtypesConverterBuilder SetFallbackSubtype<T>()
     {
         return SetFallbackSubtype(typeof(T));
+    }
+
+    /// <summary>
+    /// Registers a callback invoked when a JSON object's subtype cannot be resolved.
+    /// The callback runs on the deserializing thread, once per unresolved element.
+    /// Only supported by <see cref="Build"/>; <see cref="BuildResolver"/> throws if this is set.
+    /// </summary>
+    public JsonSubtypesConverterBuilder OnUnresolvedSubtype(Action<UnresolvedSubtypeInfo> onUnresolvedSubtype)
+    {
+        _onUnresolvedSubtype = onUnresolvedSubtype;
+        return this;
     }
 
     public JsonSubtypesConverterBuilder SerializeDiscriminatorProperty()
@@ -142,13 +154,14 @@ public class JsonSubtypesConverterBuilder
                 typeof(Type),
                 typeof(bool),
                 typeof(bool),
-                typeof(bool)
+                typeof(bool),
+                typeof(Action<UnresolvedSubtypeInfo>)
             ], null)!;
         return (JsonConverter)constructor.Invoke(
         [
             _discriminatorProperty, _subTypeMapping, null, _fallbackType,
                 _serializeDiscriminatorProperty, _addDiscriminatorFirst,
-                _allowNameBasedResolution
+                _allowNameBasedResolution, _onUnresolvedSubtype
         ]);
     }
 
@@ -229,42 +242,9 @@ public class JsonSubtypesConverterBuilder
 
     private JsonSubtypesResolver.BaseTypeRegistration BuildRegistration()
     {
-        NullableDictionary<object, Type> subTypeMapping = _subTypeMapping.Entries().Any()
-            ? _subTypeMapping
-            : BuildAttributeSubTypeMapping(_baseType);
-
-        if (!subTypeMapping.Entries().Any())
-        {
-            throw new InvalidOperationException(
-                "Cannot build a type info resolver without any registered subtype. Call RegisterSubtype before building, or apply KnownSubType attributes to the base type.");
-        }
-
-        Type? fallbackType = _fallbackType ?? GetFallbackSubTypeAttribute(_baseType)?.SubType;
-        bool ignoreUnrecognizedTypeDiscriminators = _ignoreUnrecognizedTypeDiscriminators;
-        if (fallbackType != null)
-        {
-            if (fallbackType == _baseType)
-            {
-                ignoreUnrecognizedTypeDiscriminators = true;
-            }
-            else
-            {
-                throw new NotSupportedException(
-                    "SetFallbackSubtype is not supported by the native type info resolver when the fallback is not the base type. Use Build() to obtain the JsonSubtypes converter instead.");
-            }
-        }
-
-        if (!_serializeDiscriminatorProperty)
-        {
-            throw new NotSupportedException(
-                "The native type info resolver always serializes the discriminator property. Call SerializeDiscriminatorProperty() to opt in, or use Build() to obtain a read-only converter.");
-        }
-
-        if (!_addDiscriminatorFirst)
-        {
-            throw new NotSupportedException(
-                "The native type info resolver always writes the discriminator property first. Use Build() with SerializeDiscriminatorProperty(false) instead.");
-        }
+        EnsureResolverOptionsSupported();
+        NullableDictionary<object, Type> subTypeMapping = ResolveSubTypeMapping();
+        bool ignoreUnrecognizedTypeDiscriminators = ResolveIgnoreUnrecognizedTypeDiscriminators();
 
         HashSet<Type> seenTypes = [];
         List<JsonDerivedType> derivedTypes = [];
@@ -286,6 +266,59 @@ public class JsonSubtypesConverterBuilder
         return new JsonSubtypesResolver.BaseTypeRegistration(
             _baseType, _discriminatorProperty, derivedTypes, unknownDerivedTypeHandling,
             ignoreUnrecognizedTypeDiscriminators);
+    }
+
+    private void EnsureResolverOptionsSupported()
+    {
+        if (_onUnresolvedSubtype != null)
+        {
+            throw new NotSupportedException(
+                "OnUnresolvedSubtype is not supported by the native type info resolver. Use Build() to obtain the JsonSubtypes converter instead.");
+        }
+
+        if (!_serializeDiscriminatorProperty)
+        {
+            throw new NotSupportedException(
+                "The native type info resolver always serializes the discriminator property. Call SerializeDiscriminatorProperty() to opt in, or use Build() to obtain a read-only converter.");
+        }
+
+        if (!_addDiscriminatorFirst)
+        {
+            throw new NotSupportedException(
+                "The native type info resolver always writes the discriminator property first. Use Build() with SerializeDiscriminatorProperty(false) instead.");
+        }
+    }
+
+    private NullableDictionary<object, Type> ResolveSubTypeMapping()
+    {
+        NullableDictionary<object, Type> subTypeMapping = _subTypeMapping.Entries().Any()
+            ? _subTypeMapping
+            : BuildAttributeSubTypeMapping(_baseType);
+
+        if (!subTypeMapping.Entries().Any())
+        {
+            throw new InvalidOperationException(
+                "Cannot build a type info resolver without any registered subtype. Call RegisterSubtype before building, or apply KnownSubType attributes to the base type.");
+        }
+
+        return subTypeMapping;
+    }
+
+    private bool ResolveIgnoreUnrecognizedTypeDiscriminators()
+    {
+        Type? fallbackType = _fallbackType ?? GetFallbackSubTypeAttribute(_baseType)?.SubType;
+        if (fallbackType == null)
+        {
+            return _ignoreUnrecognizedTypeDiscriminators;
+        }
+
+        if (fallbackType != _baseType)
+        {
+            throw new NotSupportedException(
+                "SetFallbackSubtype is not supported by the native type info resolver when the fallback is not the base type. Use Build() to obtain the JsonSubtypes converter instead.");
+        }
+
+        return true;
     }
 
     private static NullableDictionary<object, Type> BuildAttributeSubTypeMapping(Type type)

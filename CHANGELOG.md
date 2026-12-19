@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### JsonSubTypes
+#### Added
+- `OnUnresolvedSubtype` on `JsonSubtypesConverterBuilder` and `JsonSubtypesWithPropertyConverterBuilder`: a callback invoked once per JSON element whose subtype cannot be resolved (unknown or missing discriminator value, or no matching property). `UnresolvedSubtypeInfo` exposes the parent type, discriminator name/value, presence flag and fallback subtype. #112
 #### Changed
 - **Breaking:** name-based subtype resolution is now **opt-in**. When no explicit subtype mapping is declared (no `[KnownSubType]` / `RegisterSubtype`), the converter no longer resolves a concrete type from the discriminator string by default. To restore the previous behavior, pass the obsolete `NameBasedResolutionMode.Unsafe` as the third `JsonConverter` argument (e.g. `[JsonConverter(typeof(JsonSubtypes), "Kind", NameBasedResolutionMode.Unsafe)]`), or call the obsolete `AllowUnsafeNameBasedResolution()` on the builder. This hardens the default against type-instantiation from untrusted input.
 #### Security
@@ -14,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### JsonSubTypes.Text.Json
 #### Added
+- `OnUnresolvedSubtype` on `JsonSubtypesConverterBuilder` and `JsonSubtypesWithPropertyConverterBuilder`: the `System.Text.Json` equivalent of the callback above, with `UnresolvedSubtypeInfo` in the `JsonSubTypes.Text.Json` namespace. Requires `Build()`; `BuildResolver()`/`BuildResolvers()` reject it with `NotSupportedException`. #112
 - New `JsonSubTypeConverterAttribute` convenience constructors that close the generic `JsonSubtypes<T>` converter over the annotated type, so the base type does not need to be repeated: `[JsonSubTypeConverter("Kind")]` instead of `[JsonSubTypeConverter(typeof(JsonSubtypes<Animal>), "Kind")]`.
 - New `NameBasedResolutionMode` enum (`None` default, obsolete `Unsafe`), `NameBasedResolution` property on `JsonSubTypeConverterAttribute`, `JsonSubtypes<T>(string?, NameBasedResolutionMode)` constructor, and obsolete `AllowUnsafeNameBasedResolution()` method on `JsonSubtypesConverterBuilder` to opt in to unsafe name-based subtype resolution when no explicit mapping is declared.
 #### Changed

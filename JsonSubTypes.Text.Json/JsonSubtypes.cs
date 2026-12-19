@@ -122,7 +122,8 @@ public class KnownSubTypeWithPropertyAttribute(Type subType, string propertyName
 
 internal interface IJsonSubtypes
 {
-    Type GetType(JsonDocument jObject, Type parentType, JsonSerializerOptions jsonSerializerOptions);
+    Type GetType(JsonDocument jObject, Type parentType, JsonSerializerOptions jsonSerializerOptions,
+        Action<UnresolvedSubtypeInfo>? onUnresolvedSubtype);
     bool CanConvert(Type toType);
 }
 
@@ -183,6 +184,7 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
     private readonly bool _serializeDiscriminatorProperty;
     private readonly bool _addDiscriminatorFirst;
     private readonly Dictionary<Type, object?>? _runtimeTypeToDiscriminator;
+    private readonly Action<UnresolvedSubtypeInfo>? _onUnresolvedSubtype;
 
     public JsonSubtypes() : this(null, false)
     {
@@ -213,13 +215,15 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
         Type? fallbackType,
         bool serializeDiscriminatorProperty,
         bool addDiscriminatorFirst,
-        bool allowNameBasedResolution = false) : this(jsonDiscriminatorPropertyName, allowNameBasedResolution)
+        bool allowNameBasedResolution = false,
+        Action<UnresolvedSubtypeInfo>? onUnresolvedSubtype = null) : this(jsonDiscriminatorPropertyName, allowNameBasedResolution)
     {
         _subTypeMapping = subTypeMapping;
         _typesByPropertyPresence = typesByPropertyPresence;
         _fallbackType = fallbackType;
         _serializeDiscriminatorProperty = serializeDiscriminatorProperty;
         _addDiscriminatorFirst = addDiscriminatorFirst;
+        _onUnresolvedSubtype = onUnresolvedSubtype;
         if (subTypeMapping != null)
         {
             _runtimeTypeToDiscriminator = new Dictionary<Type, object?>();
@@ -614,7 +618,8 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
         return (T?)JsonSerializer.Deserialize(jObject.RootElement, targetType, serializer);
     }
 
-    Type IJsonSubtypes.GetType(JsonDocument jObject, Type parentType, JsonSerializerOptions jsonSerializerOptions)
+    Type IJsonSubtypes.GetType(JsonDocument jObject, Type parentType, JsonSerializerOptions jsonSerializerOptions,
+        Action<UnresolvedSubtypeInfo>? onUnresolvedSubtype)
     {
         Type? resolvedType;
         if (JsonDiscriminatorPropertyName == null)
@@ -626,7 +631,36 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
             resolvedType = GetTypeFromDiscriminatorValue(jObject, parentType, jsonSerializerOptions);
         }
 
-        return resolvedType ?? GetFallbackSubType(parentType) ?? parentType;
+        if (resolvedType != null)
+        {
+            return resolvedType;
+        }
+
+        Type? fallbackSubtype = GetFallbackSubType(parentType);
+        NotifyUnresolvedSubtype(jObject, parentType, jsonSerializerOptions, fallbackSubtype,
+            _onUnresolvedSubtype ?? onUnresolvedSubtype);
+        return fallbackSubtype ?? parentType;
+    }
+
+    private void NotifyUnresolvedSubtype(JsonDocument jObject, Type parentType,
+        JsonSerializerOptions jsonSerializerOptions, Type? fallbackSubtype,
+        Action<UnresolvedSubtypeInfo>? onUnresolvedSubtype)
+    {
+        if (onUnresolvedSubtype == null)
+        {
+            return;
+        }
+
+        object? discriminatorValue = null;
+        bool hasDiscriminator = false;
+        if (TryGetDiscriminatorElement(jObject, jsonSerializerOptions, out JsonElement discriminatorElement))
+        {
+            hasDiscriminator = true;
+            discriminatorValue = NormalizeDiscriminatorValue(discriminatorElement);
+        }
+
+        onUnresolvedSubtype(new UnresolvedSubtypeInfo(parentType, JsonDiscriminatorPropertyName,
+            discriminatorValue, hasDiscriminator, fallbackSubtype));
     }
 
     private Type GetType(JsonDocument jObject, Type parentType, JsonSerializerOptions serializer)
@@ -641,7 +675,7 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
             return targetType;
         }
 
-        targetType = currentTypeResolver.GetType(jObject, targetType, serializer);
+        targetType = currentTypeResolver.GetType(jObject, targetType, serializer, _onUnresolvedSubtype);
         if (targetType == parentType)
         {
             return targetType;
@@ -662,7 +696,7 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
         currentTypeResolver = nestedResolver;
         while (currentTypeResolver != null && currentTypeResolver != lastTypeResolver)
         {
-            targetType = currentTypeResolver.GetType(jObject, targetType, serializer);
+            targetType = currentTypeResolver.GetType(jObject, targetType, serializer, _onUnresolvedSubtype);
             if (!visitedTypes.Add(targetType))
             {
                 break;
@@ -774,12 +808,40 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
         ];
     }
 
+    private bool TryGetDiscriminatorElement(JsonDocument jObject, JsonSerializerOptions jsonSerializerOptions,
+        out JsonElement discriminatorValue)
+    {
+        if (JsonDiscriminatorPropertyName == null)
+        {
+            discriminatorValue = default;
+            return false;
+        }
+
+        return TryGetValueInJson(jObject.RootElement, JsonDiscriminatorPropertyName, jsonSerializerOptions,
+            out discriminatorValue);
+    }
+
+    private static object? NormalizeDiscriminatorValue(JsonElement discriminatorValue)
+    {
+        return discriminatorValue.ValueKind switch
+        {
+            JsonValueKind.Null or JsonValueKind.Undefined => null,
+            JsonValueKind.String => discriminatorValue.GetString(),
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            JsonValueKind.Number => discriminatorValue.TryGetInt64(out long integerValue)
+                ? integerValue
+                : discriminatorValue.TryGetDouble(out double doubleValue)
+                    ? doubleValue
+                    : discriminatorValue.GetRawText(),
+            _ => discriminatorValue.GetRawText()
+        };
+    }
+
     private Type? GetTypeFromDiscriminatorValue(JsonDocument jObject, Type parentType,
         JsonSerializerOptions jsonSerializerOptions)
     {
-        if (JsonDiscriminatorPropertyName == null ||
-            !TryGetValueInJson(jObject.RootElement, JsonDiscriminatorPropertyName, jsonSerializerOptions,
-                out JsonElement discriminatorValue))
+        if (!TryGetDiscriminatorElement(jObject, jsonSerializerOptions, out JsonElement discriminatorValue))
         {
             return null;
         }
