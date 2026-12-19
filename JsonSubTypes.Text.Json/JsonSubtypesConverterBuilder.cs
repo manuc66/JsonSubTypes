@@ -21,6 +21,7 @@ public class JsonSubtypesConverterBuilder
     private bool _addDiscriminatorFirst;
     private bool _ignoreUnrecognizedTypeDiscriminators;
     private bool _fallBackToNearestAncestor;
+    private bool _allowNameBasedResolution;
 
     private JsonSubtypesConverterBuilder(Type baseType, string discriminatorProperty)
     {
@@ -95,6 +96,19 @@ public class JsonSubtypesConverterBuilder
         return this;
     }
 
+    /// <summary>
+    /// Opts in to name-based subtype resolution when no explicit subtype mapping is declared.
+    /// By default name-based resolution is disabled: only explicitly registered or attributed
+    /// subtypes can be deserialized. Enable this only when you trust the discriminator value
+    /// or have validated the payload upstream.
+    /// </summary>
+    [Obsolete("Name-based resolution instantiates arbitrary assignable types from untrusted input. Prefer explicit [KnownSubType] mappings. Only enable when the discriminator is trusted or validated upstream.")]
+    public JsonSubtypesConverterBuilder AllowNameBasedResolution()
+    {
+        _allowNameBasedResolution = true;
+        return this;
+    }
+
     [RequiresUnreferencedCode("JsonSubTypes.Text.Json uses reflection to create the subtype converter.")]
     [RequiresDynamicCode("JsonSubTypes.Text.Json uses reflection to create the subtype converter.")]
     public JsonConverter Build()
@@ -127,12 +141,14 @@ public class JsonSubtypesConverterBuilder
                 typeof(List<TypeWithPropertyMatchingAttributes>),
                 typeof(Type),
                 typeof(bool),
+                typeof(bool),
                 typeof(bool)
             ], null)!;
         return (JsonConverter)constructor.Invoke(
         [
             _discriminatorProperty, _subTypeMapping, null, _fallbackType,
-                _serializeDiscriminatorProperty, _addDiscriminatorFirst
+                _serializeDiscriminatorProperty, _addDiscriminatorFirst,
+                _allowNameBasedResolution
         ]);
     }
 

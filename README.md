@@ -19,7 +19,7 @@ __JsonSubTypes__ is a discriminated Json sub-type Converter implementation for .
 
 The examples below use the Newtonsoft.Json package; the API is the same for `System.Text.Json`, so read them either way. If you are targeting `System.Text.Json`, then after these examples jump to the [System.Text.Json variant](#systemtextjson-variant) section, which explains the engines available there (`Build()` converter, `BuildResolver()`, AOT generator) and their differences and limitations.
 
-> **Security:** unless a subtype mapping is explicitly declared, the converter resolves subtypes by *name* from the JSON discriminator (only types assignable from the base are considered). See the [security section](#security) before exposing a name-based hierarchy to untrusted JSON.
+> **Security:** name-based subtype resolution is now opt-in (disabled by default). When no subtype mapping is declared and name-based resolution is not opted in, the converter does not resolve subtypes by name from the JSON discriminator. See the [security section](#security).
 
 ## DeserializeObject with custom type property name
 
@@ -382,7 +382,12 @@ public interface IExpression { }
 
 ### Security
 
-When a subtype is resolved by *name* — which happens for both packages **only when no subtype mapping is declared at all** (no `[KnownSubType]` attribute, no `RegisterSubtype` builder call) — the converter turns the JSON discriminator string into a type name and instantiates the matching type. Declaring a mapping at all switches the converter to that mapping, even when no entry matches; the name-based path is never used then.
+Name-based subtype resolution is now **opt-in**. By default, when no subtype mapping is declared at all (no `[KnownSubType]` attribute, no `RegisterSubtype` builder call), the converter does **not** resolve a concrete type from the discriminator string: deserialization falls back to the configured fallback subtype or base type and fails if the base type is abstract or an interface, instead of instantiating an arbitrary assignable type. To restore the previous behavior, opt in explicitly:
+
+- **Newtonsoft.Json**: pass `true` as the third constructor argument — `[JsonConverter(typeof(JsonSubtypes), "Kind", true)]` — or call `AllowNameBasedResolution()` on the builder.
+- **System.Text.Json**: set `AllowNameBasedResolution = true` on the attribute, or call `AllowNameBasedResolution()` on the builder.
+
+When opted in, the converter turns the JSON discriminator string into a type name and instantiates the matching type. Declaring a mapping at all switches the converter to that mapping, even when no entry matches; the name-based path is never used then.
 
 Only types assignable from the polymorphic base type can be resolved, but any such type present in the base type's assembly (for Newtonsoft.Json) or in that assembly plus any assembly registered via `JsonSubTypesTypeResolution` (for `System.Text.Json`) can be instantiated with attacker-controlled JSON. Do **not** expose a name-based hierarchy to untrusted JSON without validating the payload upstream; prefer explicit `[KnownSubType]` or builder mappings whenever the discriminator can come from outside your own code.
 

@@ -5,7 +5,7 @@ namespace JsonSubTypes.Tests
 {
     namespace FullyQualifiedName
     {
-        [JsonConverter(typeof(JsonSubtypes), "ClassName")]
+        [JsonConverter(typeof(JsonSubtypes), "ClassName", true)]
         public class Animal
         {
             public virtual string ClassName { get; }
@@ -40,7 +40,7 @@ namespace JsonSubTypes.Tests
 
     namespace SimplyQualifiedName
     {
-        [JsonConverter(typeof(JsonSubtypes), "ClassName")]
+        [JsonConverter(typeof(JsonSubtypes), "ClassName", true)]
         public class Animal
         {
             public virtual string ClassName { get; }
@@ -121,7 +121,7 @@ namespace JsonSubTypes.Tests
         [TestFixture]
         public class DemoAlternativeTypePropertyNameTests
         {
-            [JsonConverter(typeof(JsonSubtypes), "Kind")]
+            [JsonConverter(typeof(JsonSubtypes), "Kind", true)]
             public interface IAnimal
             {
                 string Kind { get; }
@@ -167,7 +167,7 @@ namespace JsonSubTypes.Tests
         [TestFixture]
         public class DemoAlternativeTypePropertyNameTests
         {
-            [JsonConverter(typeof(JsonSubtypes), "Kind")]
+            [JsonConverter(typeof(JsonSubtypes), "Kind", true)]
             [JsonSubtypes.FallBackSubType(typeof(UnknownAnimal))]
             public interface IAnimal
             {

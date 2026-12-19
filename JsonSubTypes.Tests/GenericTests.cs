@@ -21,7 +21,7 @@ namespace JsonSubTypes.Tests
 		
     }
 
-    [JsonConverter(typeof(JsonSubtypes), "ResultType")]
+    [JsonConverter(typeof(JsonSubtypes), "ResultType", true)]
     //[JsonSubtypes.KnownSubType(typeof(SomeInteger), "SomeInteger")]
     //[JsonSubtypes.KnownSubType(typeof(SomeText), "SomeText")]
     public abstract class Some<T> : IResult

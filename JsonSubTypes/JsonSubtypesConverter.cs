@@ -40,6 +40,14 @@ namespace JsonSubTypes
             _fallbackType = fallbackType;
         }
 
+#pragma warning disable CS0618
+        internal JsonSubtypesConverter(Type baseType, string jsonDiscriminatorPropertyName, Type fallbackType, bool allowNameBasedResolution) : base(jsonDiscriminatorPropertyName, allowNameBasedResolution)
+#pragma warning restore CS0618
+        {
+            _baseType = baseType;
+            _fallbackType = fallbackType;
+        }
+
         internal override Type GetFallbackSubType(Type type)
         {
             return _fallbackType;

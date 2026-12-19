@@ -176,7 +176,7 @@ namespace JsonSubTypes.Tests
             Assert.IsInstanceOf<BuilderArtist>(artist);
         }
 
-        [JsonSubTypeConverter(typeof(JsonSubtypes<OpenAnimal>), "ClassName")]
+        [JsonSubTypeConverter(typeof(JsonSubtypes<OpenAnimal>), "ClassName", AllowNameBasedResolution = true)]
         public class OpenAnimal
         {
             public string ClassName { get; set; }
