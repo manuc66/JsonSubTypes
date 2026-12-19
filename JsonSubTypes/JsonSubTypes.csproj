@@ -4,7 +4,8 @@
     <DebugType>full</DebugType>
     <DebugSymbols>true</DebugSymbols>
     <!-- netstandard1.3 is a deliberate legacy target; the SDK recommendation to drop it is known -->
-    <NoWarn>$(NoWarn);NETSDK1215</NoWarn>
+    <NoWarn>$(NoWarn);NETSDK1215;1591</NoWarn>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)'=='Release'">
     <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
@@ -34,6 +35,7 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="..\README.md" Pack="true" PackagePath="\"/>
+    <None Include="..\CHANGELOG.md" Pack="true" PackagePath="\"/>
     <None Include="..\LICENSE" Pack="true" PackagePath="\"/>
   </ItemGroup>
 </Project>

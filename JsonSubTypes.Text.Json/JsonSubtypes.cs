@@ -127,8 +127,6 @@ internal interface IJsonSubtypes
     bool CanConvert(Type toType);
 }
 
-[RequiresUnreferencedCode("JsonSubtypes uses reflection to discover sub-types and properties.")]
-[RequiresDynamicCode("JsonSubtypes requires dynamic code for runtime type creation.")]
 /// <summary>
 /// A JSON converter that deserializes a polymorphic hierarchy from a discriminator property.
 /// The concrete subtype is resolved from an explicit mapping (<see cref="KnownSubTypeAttribute"/>)
@@ -151,6 +149,8 @@ internal interface IJsonSubtypes
 /// whenever the discriminator can come from outside your own code.
 /// </para>
 /// </remarks>
+[RequiresUnreferencedCode("JsonSubtypes uses reflection to discover sub-types and properties.")]
+[RequiresDynamicCode("JsonSubtypes requires dynamic code for runtime type creation.")]
 public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
 {
     private static readonly ConcurrentDictionary<Type, Action<Utf8JsonWriter, object, JsonSerializerOptions>>
