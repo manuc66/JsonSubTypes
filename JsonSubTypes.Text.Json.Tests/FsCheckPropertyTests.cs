@@ -518,8 +518,8 @@ namespace JsonSubTypes.Tests.PropertyBased
         [Test]
         public void LongDiscriminators_RoundTrip()
         {
-            Gen<long> longGen = Gen.Choose(-1000000, 1000000).Select(i => i * 100000L + 12345L);
-            Gen<long> deltaGen = Gen.Choose(1, 1000000).Select(i => i * 100000L + 7L);
+            Gen<long> longGen = Gen.Choose(-1000000, 1000000).Select(i => (i * 100000L) + 12345L);
+            Gen<long> deltaGen = Gen.Choose(1, 1000000).Select(i => (i * 100000L) + 7L);
             AssertProperty(Prop.ForAll(
                 ArbOf(Zip(longGen, deltaGen)),
                 ArbOf(BoolGen),
@@ -566,7 +566,7 @@ namespace JsonSubTypes.Tests.PropertyBased
                 (values, isText, tag) =>
                 {
                     var (first, delta) = values;
-                    double second = first + delta / 8.0;
+                    double second = first + (delta / 8.0);
                     var options = new JsonSerializerOptions();
                     options.Converters.Add(JsonSubtypesConverterBuilder
                         .Of<MessageBase>("disc")
@@ -735,6 +735,5 @@ namespace JsonSubTypes.Tests.PropertyBased
                     }
                 }));
         }
-
     }
 }
