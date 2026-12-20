@@ -62,6 +62,13 @@ namespace JsonSubTypes.Tests
         {
         }
 
+        [JsonSubTypeConverter(typeof(JsonSubtypes<PresenceResolverBase>),
+            ResolverType = typeof(AttributeResolver))]
+        public class PresenceResolverBase
+        {
+            public string Name { get; set; }
+        }
+
         public abstract class AbstractResolver : ISubtypeResolver
         {
             public abstract Type Resolve(in SubtypeResolutionContext context);
@@ -302,6 +309,108 @@ namespace JsonSubTypes.Tests
 
             Assert.That(exception.Message, Does.Contain(nameof(ISubtypeResolver)));
             Assert.That(exception.Message, Does.Contain(nameof(NotAResolver)));
+        }
+
+        [Test]
+        public void BuildResolver_RejectsResolveSubtypeBy()
+        {
+            var builder = JsonSubtypesConverterBuilder
+                .Of<ResolverBase>("Kind")
+                .SerializeDiscriminatorProperty()
+                .ResolveSubtypeBy((in SubtypeResolutionContext context) => typeof(ResolverSub));
+
+            var exception = Assert.Throws<NotSupportedException>(() => builder.BuildResolver());
+
+            Assert.That(exception.Message, Does.Contain("ResolveSubtypeBy"));
+        }
+
+        [Test]
+        public void BuildResolvers_RejectsResolveSubtypeBy()
+        {
+            var withResolver = JsonSubtypesConverterBuilder
+                .Of<ResolverBase>("Kind")
+                .SerializeDiscriminatorProperty()
+                .ResolveSubtypeBy((in SubtypeResolutionContext context) => typeof(ResolverSub));
+            var other = JsonSubtypesConverterBuilder
+                .Of<OtherSub>("Kind")
+                .SerializeDiscriminatorProperty()
+                .RegisterSubtype<OtherSub>("other");
+
+            var exception = Assert.Throws<NotSupportedException>(() =>
+                JsonSubtypesConverterBuilder.BuildResolvers(withResolver, other));
+
+            Assert.That(exception.Message, Does.Contain("ResolveSubtypeBy"));
+        }
+
+        [Test]
+        public void BuilderResolver_IsInvokedForMissingDiscriminator()
+        {
+            var called = 0;
+            bool? hasDiscriminator = null;
+            object capturedValue = "not-null";
+            JsonValueKind? elementKind = null;
+
+            var options = new JsonSerializerOptions();
+            options.Converters.Add(JsonSubtypesConverterBuilder
+                .Of<ResolverBase>("Kind")
+                .ResolveSubtypeBy((in SubtypeResolutionContext context) =>
+                {
+                    called++;
+                    hasDiscriminator = context.HasDiscriminator;
+                    capturedValue = context.DiscriminatorValue;
+                    elementKind = context.DiscriminatorElement.ValueKind;
+                    return typeof(OtherSub);
+                })
+                .Build());
+
+            var result = JsonSerializer.Deserialize<ResolverBase>("{\"Name\":\"n\",\"Flag\":true}", options);
+
+            Assert.That(result, Is.InstanceOf<OtherSub>());
+            Assert.That(called, Is.EqualTo(1));
+            Assert.That(hasDiscriminator, Is.False);
+            Assert.That(capturedValue, Is.Null);
+            Assert.That(elementKind, Is.EqualTo(JsonValueKind.Undefined));
+        }
+
+        [Test]
+        public void BuilderResolver_IsNotInvokedForMissingDiscriminatorWhenMappingDeclared()
+        {
+            var called = false;
+            var options = new JsonSerializerOptions();
+            options.Converters.Add(JsonSubtypesConverterBuilder
+                .Of<ResolverBase>("Kind")
+                .RegisterSubtype<ResolverSub>("sub")
+                .SetFallbackSubtype<ResolverFallback>()
+                .ResolveSubtypeBy((in SubtypeResolutionContext context) =>
+                {
+                    called = true;
+                    return typeof(OtherSub);
+                })
+                .Build());
+
+            var result = JsonSerializer.Deserialize<ResolverBase>("{\"Name\":\"n\"}", options);
+
+            Assert.That(result, Is.InstanceOf<ResolverFallback>());
+            Assert.That(called, Is.False);
+        }
+
+        [Test]
+        public void ResolverTypeWithoutDiscriminator_IsRejected()
+        {
+            var exception = Assert.Throws<InvalidOperationException>(() =>
+                JsonSerializer.Deserialize<PresenceResolverBase>("{\"Name\":\"n\"}"));
+
+            Assert.That(exception.Message, Does.Contain("discriminator property name"));
+            Assert.That(exception.Message, Does.Contain("ResolverType"));
+        }
+
+        [Test]
+        public void DirectConverterWithResolverAndNoDiscriminator_IsRejected()
+        {
+            var exception = Assert.Throws<ArgumentException>(() =>
+                new JsonSubtypes<ResolverBase>(null, (SubtypeResolver)((in SubtypeResolutionContext context) => null)));
+
+            Assert.That(exception.ParamName, Is.EqualTo("jsonDiscriminatorPropertyName"));
         }
 
         [Test]

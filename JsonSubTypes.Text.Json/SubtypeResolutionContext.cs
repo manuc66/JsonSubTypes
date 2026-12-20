@@ -5,7 +5,9 @@ namespace JsonSubTypes.Text.Json;
 
 /// <summary>
 /// Context passed to a <see cref="SubtypeResolver"/> or <see cref="ISubtypeResolver"/> when the
-/// converter has no explicit subtype mapping for the declared base type.
+/// converter has no explicit subtype mapping for the declared base type. When the discriminator
+/// property is missing, the resolver is still invoked with <see cref="HasDiscriminator"/> false
+/// and a default <see cref="DiscriminatorElement"/> (<see cref="JsonValueKind.Undefined"/>).
 /// </summary>
 public readonly struct SubtypeResolutionContext
 {

@@ -170,6 +170,9 @@ public class JsonSubtypesConverterBuilder
     /// is validated as a concrete subtype of the base type.
     /// </summary>
     /// <remarks>
+    /// Only supported by <see cref="Build"/>; <see cref="BuildResolver"/> and
+    /// <see cref="BuildResolvers"/> throw <see cref="NotSupportedException"/> when a resolver is
+    /// configured.
     /// The discriminator comes from the JSON payload. Implementations must only return types from
     /// an application-controlled policy (allowlist, registry, …), never resolve the discriminator
     /// string as an unrestricted type name. Prefer explicit <see cref="RegisterSubtype(Type, object?)"/>
@@ -349,6 +352,12 @@ public class JsonSubtypesConverterBuilder
 
     private void EnsureResolverOptionsSupported()
     {
+        if (_subtypeResolver != null)
+        {
+            throw new NotSupportedException(
+                "ResolveSubtypeBy is not supported by the native type info resolver. Use Build() to obtain the JsonSubtypes converter instead.");
+        }
+
         if (_onUnresolvedSubtype != null)
         {
             throw new NotSupportedException(
