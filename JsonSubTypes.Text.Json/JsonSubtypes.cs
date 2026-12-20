@@ -183,7 +183,7 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
     private static readonly ConditionalWeakTable<JsonSerializerOptions, IJsonSubtypes[]>
         OptionsConverterCache = new();
 
-    private readonly string? _jsonDiscriminatorPropertyName;
+    protected readonly string? JsonDiscriminatorPropertyName;
 
     private readonly NullableDictionary<object, Type>? _subTypeMapping;
     private readonly List<TypeWithPropertyMatchingAttributes>? _typesByPropertyPresence;
@@ -216,7 +216,7 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
 
     private JsonSubtypes(string? jsonDiscriminatorPropertyName, bool allowNameBasedResolution)
     {
-        _jsonDiscriminatorPropertyName = jsonDiscriminatorPropertyName;
+        JsonDiscriminatorPropertyName = jsonDiscriminatorPropertyName;
         _allowNameBasedResolution = allowNameBasedResolution;
         _serializeDiscriminatorProperty = jsonDiscriminatorPropertyName != null;
         _addDiscriminatorFirst = true;
@@ -272,7 +272,8 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
     /// <exception cref="ArgumentNullException"><paramref name="discriminator"/> or
     /// <paramref name="type"/> is <c>null</c>.</exception>
     /// <exception cref="ArgumentException"><paramref name="type"/> is not a concrete,
-    /// assignable subtype of <c>T</c>.</exception>
+    /// assignable subtype of <c>T</c>, or <paramref name="discriminator"/> has a different
+    /// runtime type than the discriminators already registered on this converter.</exception>
     /// <exception cref="InvalidOperationException">The converter was not created by
     /// <see cref="JsonSubtypesConverterBuilder.Build"/>.</exception>
     public void RegisterDynamicSubtype(object discriminator, Type type)
@@ -295,7 +296,7 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
         // All discriminators of one converter must share a type (the mapping is resolved by key
         // type). Registering a different key type would make the cached key type inconsistent.
         object? existingKey = _subTypeMapping.NotNullKeys().FirstOrDefault();
-        if (existingKey != null && !existingKey.GetType().IsInstanceOfType(discriminator))
+        if (existingKey != null && existingKey.GetType() != discriminator.GetType())
         {
             throw new ArgumentException(
                 $"Discriminator type {discriminator.GetType().FullName} does not match the existing discriminators of type {existingKey.GetType().FullName}.", nameof(discriminator));
@@ -324,7 +325,7 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
 
         Type runtimeType = value.GetType();
 
-        if (_jsonDiscriminatorPropertyName == null)
+        if (JsonDiscriminatorPropertyName == null)
         {
             WritePlain(writer, value, runtimeType, serializer);
             return;
@@ -413,7 +414,7 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
     private void WriteObjectWithDiscriminator(Utf8JsonWriter writer, ReadOnlyMemory<byte> json,
         object? discriminatorValue, JsonSerializerOptions serializer)
     {
-        string discriminatorName = _jsonDiscriminatorPropertyName!;
+        string discriminatorName = JsonDiscriminatorPropertyName!;
         if (serializer.PropertyNamingPolicy != null)
         {
             discriminatorName = serializer.PropertyNamingPolicy.ConvertName(discriminatorName);
@@ -437,11 +438,12 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
 
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
-            // GetString decodes escapes; ValueSpan contains the raw escaped bytes and passing it
-            // to WritePropertyName would double-escape names containing quotes, backslashes or
-            // non-ASCII characters.
-            string propertyName = reader.GetString()!;
             bool isDiscriminator = reader.ValueTextEquals(discriminatorName);
+            if (!isDiscriminator)
+            {
+                WritePropertyName(writer, ref reader);
+            }
+
             reader.Read();
             if (isDiscriminator)
             {
@@ -449,7 +451,6 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
             }
             else
             {
-                writer.WritePropertyName(propertyName);
                 CopyValue(ref reader, writer);
             }
         }
@@ -462,6 +463,23 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
         writer.WriteEndObject();
     }
 
+    private static void WritePropertyName(Utf8JsonWriter writer, ref Utf8JsonReader reader)
+    {
+        // ValueSpan holds the raw JSON bytes. When it contains no backslash escape it is the
+        // decoded UTF-8 name and can be written without allocating; when escaped (quotes,
+        // backslashes, newlines or non-ASCII under the default encoder), GetString decodes it
+        // so WritePropertyName does not double-escape the names.
+        ReadOnlySpan<byte> propertyName = reader.ValueSpan;
+        if (propertyName.IndexOf((byte)'\\') >= 0)
+        {
+            writer.WritePropertyName(reader.GetString()!);
+        }
+        else
+        {
+            writer.WritePropertyName(propertyName);
+        }
+    }
+
     private static void CopyValue(ref Utf8JsonReader reader, Utf8JsonWriter writer)
     {
         switch (reader.TokenType)
@@ -470,9 +488,8 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
                 writer.WriteStartObject();
                 while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
                 {
-                    string nestedPropertyName = reader.GetString()!;
+                    WritePropertyName(writer, ref reader);
                     reader.Read();
-                    writer.WritePropertyName(nestedPropertyName);
                     CopyValue(ref reader, writer);
                 }
                 writer.WriteEndObject();
@@ -764,7 +781,7 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
         Action<UnresolvedSubtypeInfo>? onUnresolvedSubtype)
     {
         Type? resolvedType;
-        if (_jsonDiscriminatorPropertyName == null)
+        if (JsonDiscriminatorPropertyName == null)
         {
             resolvedType = GetTypeByPropertyPresence(jObject, parentType, jsonSerializerOptions);
         }
@@ -801,7 +818,7 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
             discriminatorValue = NormalizeDiscriminatorValue(discriminatorElement);
         }
 
-        onUnresolvedSubtype(new UnresolvedSubtypeInfo(parentType, _jsonDiscriminatorPropertyName,
+        onUnresolvedSubtype(new UnresolvedSubtypeInfo(parentType, JsonDiscriminatorPropertyName,
             discriminatorValue, hasDiscriminator, fallbackSubtype));
     }
 
@@ -963,13 +980,13 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
     private bool TryGetDiscriminatorElement(JsonDocument jObject, JsonSerializerOptions jsonSerializerOptions,
         out JsonElement discriminatorValue)
     {
-        if (_jsonDiscriminatorPropertyName == null)
+        if (JsonDiscriminatorPropertyName == null)
         {
             discriminatorValue = default;
             return false;
         }
 
-        return TryGetValueInJson(jObject.RootElement, _jsonDiscriminatorPropertyName, jsonSerializerOptions,
+        return TryGetValueInJson(jObject.RootElement, JsonDiscriminatorPropertyName, jsonSerializerOptions,
             out discriminatorValue);
     }
 

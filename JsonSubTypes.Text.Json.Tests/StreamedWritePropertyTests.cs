@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using FsCheck;
@@ -44,6 +45,9 @@ namespace JsonSubTypes.Tests.PropertyBased
         [JsonPropertyName("Quoted\"Slash\\Line\nAccent\u00e9")]
         public string Special { get; set; }
 
+        [JsonPropertyName("\"LeadingEscape")]
+        public string LeadingEscape { get; set; }
+
         public EscapedNameNested Nested { get; set; }
     }
 
@@ -85,6 +89,43 @@ namespace JsonSubTypes.Tests.PropertyBased
         public string Name { get; set; }
         public DeclaredInnerBase Child { get; set; }
         public List<DeclaredInnerBase> Children { get; set; }
+    }
+
+    public class RawUtf8NameBase
+    {
+        public string Kind { get; set; }
+        public string Name { get; set; }
+    }
+
+    public sealed class RawUtf8NameSub : RawUtf8NameBase
+    {
+        [JsonPropertyName("PropriétéÉté")]
+        public string Value { get; set; }
+
+        public RawUtf8Nested Nested { get; set; }
+    }
+
+    public sealed class RawUtf8Nested
+    {
+        [JsonPropertyName("ValeurÉté")]
+        public string Value { get; set; }
+    }
+
+    public class DiscriminatorKeyBase
+    {
+    }
+
+    public sealed class DiscriminatorKeyDerived : DiscriminatorKeyBase
+    {
+    }
+
+    public sealed class DerivedJsonSubtypes : JsonSubtypes<RawUtf8NameBase>
+    {
+        public DerivedJsonSubtypes(string jsonDiscriminatorPropertyName) : base(jsonDiscriminatorPropertyName)
+        {
+        }
+
+        public string DiscriminatorName => JsonDiscriminatorPropertyName;
     }
 
     [TestFixture]
@@ -221,6 +262,7 @@ namespace JsonSubTypes.Tests.PropertyBased
             {
                 Name = "root",
                 Special = "special",
+                LeadingEscape = "leading",
                 Nested = new EscapedNameNested { Inner = "inner", NestedKind = "nested-kind" }
             };
 
@@ -231,6 +273,7 @@ namespace JsonSubTypes.Tests.PropertyBased
                 JsonElement root = document.RootElement;
                 Assert.That(root.GetProperty("Kind").GetString(), Is.EqualTo("sub"));
                 Assert.That(root.GetProperty("Quoted\"Slash\\Line\nAccent\u00e9").GetString(), Is.EqualTo("special"));
+                Assert.That(root.GetProperty("\"LeadingEscape").GetString(), Is.EqualTo("leading"));
                 JsonElement nested = root.GetProperty("Nested");
                 Assert.That(nested.GetProperty("Inner\"Name\\Path\n\u00e9").GetString(), Is.EqualTo("inner"));
                 Assert.That(nested.GetProperty("Kind").GetString(), Is.EqualTo("nested-kind"));
@@ -238,6 +281,7 @@ namespace JsonSubTypes.Tests.PropertyBased
 
             var back = (EscapedNameSub)JsonSerializer.Deserialize<EscapedNameBase>(json, options);
             Assert.That(back.Special, Is.EqualTo("special"));
+            Assert.That(back.LeadingEscape, Is.EqualTo("leading"));
             Assert.That(back.Nested.Inner, Is.EqualTo("inner"));
             Assert.That(back.Nested.NestedKind, Is.EqualTo("nested-kind"));
         }
@@ -334,6 +378,59 @@ namespace JsonSubTypes.Tests.PropertyBased
                     Assert.That(back.Children[0], Is.InstanceOf<DeclaredInnerSub>());
                     Assert.That(((DeclaredInnerSub)back.Children[0]).Extra, Is.EqualTo(listExtra));
                 }));
+        }
+
+        [Test]
+        public void ProtectedDiscriminatorName_IsAvailableToSubclasses()
+        {
+            Assert.That(new DerivedJsonSubtypes("Kind").DiscriminatorName, Is.EqualTo("Kind"));
+        }
+
+        [Test]
+        public void RegisterDynamicSubtype_RejectsDerivedDiscriminatorKeyType()
+        {
+            var converter = (JsonSubtypes<RawUtf8NameBase>)JsonSubtypesConverterBuilder
+                .Of<RawUtf8NameBase>("Kind")
+                .Build();
+            converter.RegisterDynamicSubtype(new DiscriminatorKeyBase(), typeof(RawUtf8NameSub));
+
+            Assert.Throws<ArgumentException>(() =>
+                converter.RegisterDynamicSubtype(new DiscriminatorKeyDerived(), typeof(RawUtf8NameSub)));
+        }
+
+        [Test]
+        public void RawUtf8PropertyNames_ArePreservedByStreamedWrite()
+        {
+            var options = new JsonSerializerOptions
+            {
+                Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+            };
+            options.Converters.Add(JsonSubtypesConverterBuilder
+                .Of<RawUtf8NameBase>("Kind")
+                .RegisterSubtype<RawUtf8NameSub>("sub")
+                .SerializeDiscriminatorProperty()
+                .Build());
+
+            var original = new RawUtf8NameSub
+            {
+                Name = "root",
+                Value = "valeur",
+                Nested = new RawUtf8Nested { Value = "nested" }
+            };
+
+            string json = JsonSerializer.Serialize<RawUtf8NameBase>(original, options);
+
+            using (JsonDocument document = JsonDocument.Parse(json))
+            {
+                Assert.That(document.RootElement.GetProperty("Kind").GetString(), Is.EqualTo("sub"));
+                Assert.That(document.RootElement.GetProperty("PropriétéÉté").GetString(), Is.EqualTo("valeur"));
+                Assert.That(document.RootElement.GetProperty("Nested").GetProperty("ValeurÉté").GetString(),
+                    Is.EqualTo("nested"));
+            }
+
+            var back = (RawUtf8NameSub)JsonSerializer.Deserialize<RawUtf8NameBase>(json, options);
+            Assert.That(back.Value, Is.EqualTo("valeur"));
+            Assert.That(back.Nested.Value, Is.EqualTo("nested"));
         }
 
         [Test]
