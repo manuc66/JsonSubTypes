@@ -181,13 +181,10 @@ namespace JsonSubTypes.Tests.PropertyBased
                 {
                     var (name, canBark) = values;
                     var options = new JsonSerializerOptions();
-#pragma warning disable CS0618
                     options.Converters.Add(JsonSubtypesConverterBuilder
                         .Of<SelfDeclaredNameOnlyBase>("Kind")
                         .RegisterSubtypeAssembly(typeof(SelfDeclaredNameOnlyDog).Assembly)
-                        .AllowUnsafeNameBasedResolution()
                         .Build());
-#pragma warning restore CS0618
 
                     string json = JsonSerializer.Serialize(new Dictionary<string, object>
                     {

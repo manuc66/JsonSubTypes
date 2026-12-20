@@ -37,4 +37,11 @@ namespace JsonSubTypes.Text.Json.Tests.Plugin
     {
         public string? FirstName { get; set; }
     }
+
+    // A type in the plugin assembly that does not declare itself as a subtype of SharedAnimal;
+    // [KnownSubTypeOtherAssembly] must not make it resolvable by name.
+    public class UnmarkedPluginDog : SharedAnimal
+    {
+        public bool CanBark { get; set; }
+    }
 }
