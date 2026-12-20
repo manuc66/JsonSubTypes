@@ -75,9 +75,7 @@ namespace JsonSubTypes.Tests
             public string Kind { get; set; }
         }
 
-#pragma warning disable CS0618
-        [JsonSubTypeConverter(typeof(JsonSubtypes<MissingAssemblyBase>), "Kind", NameBasedResolution = NameBasedResolutionMode.Unsafe)]
-#pragma warning restore CS0618
+        [JsonSubTypeConverter(typeof(JsonSubtypes<MissingAssemblyBase>), "Kind")]
         [KnownSubTypeOtherAssembly("JsonSubTypes.Does.Not.Exist")]
         public class MissingAssemblyBase
         {
@@ -189,13 +187,10 @@ namespace JsonSubTypes.Tests
         public void RegisterSubtypeAssembly_NameBasedResolution_SearchesRegisteredAssembly()
         {
             var options = new JsonSerializerOptions();
-#pragma warning disable CS0618
             options.Converters.Add(JsonSubtypesConverterBuilder
                 .Of<SelfDeclaredNameOnlyBase>("Kind")
                 .RegisterSubtypeAssembly(typeof(SelfDeclaredNameOnlyDog).Assembly)
-                .AllowUnsafeNameBasedResolution()
                 .Build());
-#pragma warning restore CS0618
 
             var result = JsonSerializer.Deserialize<SelfDeclaredNameOnlyBase>(
                 $"{{\"Kind\":\"{typeof(SelfDeclaredNameOnlyDog).FullName}\",\"Name\":\"Rex\",\"CanBark\":true}}",
@@ -208,7 +203,7 @@ namespace JsonSubTypes.Tests
         }
 
         [Test]
-        public void OtherAssemblyAttribute_WithUnsafeOptIn_ResolvesByName()
+        public void OtherAssemblyAttribute_ResolvesSelfDeclaredSubtypeByName()
         {
             _ = typeof(PluginDog);
             var result = JsonSerializer.Deserialize<SharedAnimal>(
@@ -236,14 +231,14 @@ namespace JsonSubTypes.Tests
         // --- name-based resolution opt-in for cross-assembly declarations ---
 
         [Test]
-        public void OtherAssemblyAttribute_WithoutUnsafeOptIn_DoesNotResolveByName()
+        public void UnexportedPluginSubtype_IsNotResolvedByName()
         {
             _ = typeof(PluginDog);
-            var result = JsonSerializer.Deserialize<CrossAssemblyNoOptInBase>(
-                $"{{\"Kind\":\"{typeof(PluginDog).FullName}\"}}");
+            var result = JsonSerializer.Deserialize<SharedAnimal>(
+                $"{{\"Kind\":\"{typeof(UnmarkedPluginDog).FullName}\"}}");
 
-            Assert.IsInstanceOf<CrossAssemblyNoOptInBase>(result);
-            Assert.IsNotInstanceOf<PluginDog>(result);
+            Assert.That(result, Is.InstanceOf<SharedAnimal>());
+            Assert.That(result, Is.Not.InstanceOf<UnmarkedPluginDog>());
         }
 
         [Test]

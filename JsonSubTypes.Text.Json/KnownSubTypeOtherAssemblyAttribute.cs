@@ -6,28 +6,27 @@ using System.Runtime.CompilerServices;
 namespace JsonSubTypes.Text.Json;
 
 /// <summary>
-/// Declares another assembly to search, in addition to the base type's own assembly, when
-/// resolving subtypes by name from the JSON discriminator for the decorated polymorphic base
-/// type. The assembly is referenced by name so the base type does not need a compile-time
-/// reference to it, which is what keeps the plugin pattern cycle-free: the plugin references the
-/// base, the base merely names the plugin.
+/// Declares another assembly to search, in addition to the base type's own assembly, for
+/// explicitly self-declared types (<see cref="KnownSubTypeOfAttribute"/>) when resolving a
+/// subtype by type name for the decorated polymorphic base type. The assembly is referenced by
+/// name so the base type does not need a compile-time reference to it, which is what keeps the
+/// plugin pattern cycle-free: the plugin references the base, the base merely names the plugin.
 /// </summary>
 /// <remarks>
 /// <para>
-/// The assignability guard still applies: only types assignable from the base type are
-/// considered. This attribute replaces the global <c>JsonSubTypesTypeResolution.AddAssembly</c>
-/// registry, which leaked state across serialization profiles. Declaring the assembly on the
-/// base type keeps resolution per base type; only the declared assembly names are cached (in a
-/// weak table keyed by the base type), and loaded assemblies are resolved on use, so a plugin
-/// loaded later is found and collectible assemblies are not pinned by the cache.
+/// Only types assignable from the base type and carrying
+/// <see cref="KnownSubTypeOfAttribute"/> for that base type take part in name-based resolution;
+/// arbitrary types present in the searched assembly are never instantiated. An application
+/// resolver set with <see cref="JsonSubTypeConverterAttribute.ResolverType"/> or
+/// <see cref="JsonSubtypesConverterBuilder.ResolveSubtypeBy(SubtypeResolver)"/> replaces this
+/// built-in lookup.
 /// </para>
 /// <para>
-/// Name-based resolution is opt-in: set
-/// <see cref="JsonSubTypeConverterAttribute.NameBasedResolution"/> to
-/// <see cref="NameBasedResolutionMode.Unsafe"/> or call
-/// <see cref="JsonSubtypesConverterBuilder.AllowUnsafeNameBasedResolution"/>. Prefer explicit
-/// mappings (<see cref="KnownSubTypeAttribute"/> or <see cref="KnownSubTypeOfAttribute"/> with a
-/// discriminator value) for untrusted input.
+/// This attribute replaces the global <c>JsonSubTypesTypeResolution.AddAssembly</c> registry,
+/// which leaked state across serialization profiles. Declaring the assembly on the base type
+/// keeps resolution per base type; only the declared assembly names are cached (in a weak table
+/// keyed by the base type), and loaded assemblies are resolved on use, so a plugin loaded later
+/// is found and collectible assemblies are not pinned by the cache.
 /// </para>
 /// </remarks>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Interface, AllowMultiple = true, Inherited = false)]

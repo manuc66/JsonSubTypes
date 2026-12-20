@@ -126,7 +126,7 @@ public class JsonSubtypesWithPropertyConverterBuilder
                 typeof(Type),
                 typeof(bool),
                 typeof(bool),
-                typeof(bool),
+                typeof(SubtypeResolver),
                 typeof(Action<UnresolvedSubtypeInfo>),
                 typeof(Assembly[])
             ], null);
@@ -137,6 +137,6 @@ public class JsonSubtypesWithPropertyConverterBuilder
         }
 
         return (JsonConverter)constructor.Invoke(
-            [null, null, _types.Values.ToList(), _fallbackType, false, false, false, _onUnresolvedSubtype, Array.Empty<Assembly>()]);
+            [null, null, _types.Values.ToList(), _fallbackType, false, false, null, _onUnresolvedSubtype, Array.Empty<Assembly>()]);
     }
 }

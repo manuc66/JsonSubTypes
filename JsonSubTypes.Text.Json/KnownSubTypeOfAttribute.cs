@@ -6,10 +6,11 @@ namespace JsonSubTypes.Text.Json;
 /// Declares the decorated type as a subtype of <paramref name="baseType"/>, discovered by
 /// <see cref="JsonSubtypesConverterBuilder.RegisterSubtypeAssembly"/> when the containing
 /// assembly is registered. With <paramref name="discriminatorValue"/> set, the type is mapped to
-/// that discriminator value (a fully self-declaring plugin) and the mapping is explicit, so it
-/// does not depend on name-based resolution. Without it, the type is resolved by name like any
-/// other type in the registered assembly, which requires opting in to unsafe name-based
-/// resolution (<see cref="JsonSubtypesConverterBuilder.AllowUnsafeNameBasedResolution"/>).
+/// that discriminator value (a fully self-declaring plugin) and the mapping is explicit.
+/// Without it, the type can be resolved by type name within the base type's assembly or an
+/// assembly declared via <see cref="KnownSubTypeOtherAssemblyAttribute"/> /
+/// <see cref="JsonSubtypesConverterBuilder.RegisterSubtypeAssembly"/>; name resolution is
+/// restricted to types carrying this attribute for the base type.
 /// Declaring any explicit mapping on a base type disables the name-based path for that base type.
 /// </summary>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Interface, AllowMultiple = true, Inherited = false)]

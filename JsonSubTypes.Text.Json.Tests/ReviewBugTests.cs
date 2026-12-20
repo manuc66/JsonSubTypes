@@ -177,9 +177,8 @@ namespace JsonSubTypes.Tests
             Assert.IsInstanceOf<BuilderArtist>(artist);
         }
 
-        #pragma warning disable CS0618
-        [JsonSubTypeConverter(typeof(JsonSubtypes<OpenAnimal>), "ClassName", NameBasedResolution = NameBasedResolutionMode.Unsafe)]
-        #pragma warning restore CS0618
+        [JsonSubTypeConverter(typeof(JsonSubtypes<OpenAnimal>), "ClassName",
+            ResolverType = typeof(AssemblyNameResolver))]
         public class OpenAnimal
         {
             public string ClassName { get; set; }
@@ -256,16 +255,12 @@ namespace JsonSubTypes.Tests
         public void SelfDeclaredSubtypeResolvedByNameInRegisteredAssembly()
         {
             // SelfDeclaredCat declares itself without a value, so it is resolved by type name in
-            // the registered plugin assembly rather than by a discriminator value. Name-based
-            // resolution is opt-in since 3.0.0, so the host must ask for it explicitly.
+            // the registered plugin assembly rather than by a discriminator value.
             var options = new JsonSerializerOptions();
-#pragma warning disable CS0618
             options.Converters.Add(JsonSubtypesConverterBuilder
                 .Of<SelfDeclaredCatBase>("Kind")
                 .RegisterSubtypeAssembly(typeof(SelfDeclaredCat).Assembly)
-                .AllowUnsafeNameBasedResolution()
                 .Build());
-#pragma warning restore CS0618
 
             var cat = JsonSerializer.Deserialize<SelfDeclaredCatBase>(
                 $"{{\"Kind\":\"{typeof(SelfDeclaredCat).FullName}\",\"Purrs\":true}}", options);
