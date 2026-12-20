@@ -437,7 +437,10 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
 
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
-            ReadOnlySpan<byte> propertyName = reader.ValueSpan;
+            // GetString decodes escapes; ValueSpan contains the raw escaped bytes and passing it
+            // to WritePropertyName would double-escape names containing quotes, backslashes or
+            // non-ASCII characters.
+            string propertyName = reader.GetString()!;
             bool isDiscriminator = reader.ValueTextEquals(discriminatorName);
             reader.Read();
             if (isDiscriminator)
@@ -467,8 +470,9 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
                 writer.WriteStartObject();
                 while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
                 {
-                    writer.WritePropertyName(reader.ValueSpan);
+                    string nestedPropertyName = reader.GetString()!;
                     reader.Read();
+                    writer.WritePropertyName(nestedPropertyName);
                     CopyValue(ref reader, writer);
                 }
                 writer.WriteEndObject();
