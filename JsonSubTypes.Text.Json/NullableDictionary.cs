@@ -32,7 +32,7 @@ internal class NullableDictionary<TKey, TValue> where TKey : notnull
         {
             if (_hasNullKey)
             {
-                throw new ArgumentException();
+                throw new ArgumentException("An item with the same key (null) has already been added.");
             }
 
             _hasNullKey = true;

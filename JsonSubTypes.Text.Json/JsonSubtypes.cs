@@ -19,24 +19,65 @@ namespace JsonSubTypes.Text.Json;
     AttributeTargets.Property, AllowMultiple = false)]
 public class JsonSubTypeConverterAttribute : JsonConverterAttribute
 {
+    private readonly Type? _converterType;
+
     public string? DiscriminatorPropertyName { get; }
 
-    public JsonSubTypeConverterAttribute(Type converterType, string? discriminatorPropertyName) : base(converterType)
+    /// <summary>
+    /// Opts in to name-based subtype resolution when no explicit subtype mapping is declared.
+    /// Defaults to <see cref="NameBasedResolutionMode.None"/>; only the unsafe mode enables
+    /// name-based resolution and referencing it emits a build warning.
+    /// </summary>
+    public NameBasedResolutionMode NameBasedResolution { get; set; }
+
+    public JsonSubTypeConverterAttribute(Type converterType, string? discriminatorPropertyName) : base(IsJsonSubtypes(converterType) ? null! : converterType)
+    {
+        _converterType = converterType;
+        DiscriminatorPropertyName = discriminatorPropertyName;
+    }
+
+    public JsonSubTypeConverterAttribute(Type converterType) : base(IsJsonSubtypes(converterType) ? null! : converterType)
+    {
+        _converterType = converterType;
+    }
+
+    // Convenience constructors: they close the generic JsonSubtypes<T> converter over the
+    // annotated type (CreateConverter receives it), so the base type is not repeated on the attribute.
+    public JsonSubTypeConverterAttribute(string? discriminatorPropertyName) : base()
     {
         DiscriminatorPropertyName = discriminatorPropertyName;
     }
 
-    public JsonSubTypeConverterAttribute(Type converterType) : base(converterType)
+    public JsonSubTypeConverterAttribute() : base()
     {
+    }
+
+    private static bool IsJsonSubtypes(Type type)
+    {
+        return type.IsGenericType && type.GetGenericTypeDefinition() == typeof(JsonSubtypes<>);
     }
 
     [RequiresUnreferencedCode("JsonSubTypes.Text.Json uses reflection to create and invoke subtype converters.")]
     [RequiresDynamicCode("JsonSubTypes.Text.Json uses reflection to create subtype converters.")]
     public override JsonConverter CreateConverter(Type typeToConvert)
     {
-        return DiscriminatorPropertyName == null
-            ? (JsonConverter)Activator.CreateInstance(ConverterType!)!
-            : (JsonConverter)Activator.CreateInstance(ConverterType!, DiscriminatorPropertyName)!;
+        if (ConverterType is { } customConverterType)
+        {
+            if (customConverterType.IsGenericTypeDefinition)
+            {
+                customConverterType = customConverterType.MakeGenericType(typeToConvert);
+            }
+
+            return (JsonConverter)Activator.CreateInstance(customConverterType)!;
+        }
+
+        Type converterType = _converterType ?? typeof(JsonSubtypes<>);
+        if (converterType.IsGenericTypeDefinition)
+        {
+            converterType = converterType.MakeGenericType(typeToConvert);
+        }
+
+        return (JsonConverter)Activator.CreateInstance(converterType, DiscriminatorPropertyName, NameBasedResolution)!;
     }
 }
 
@@ -89,31 +130,35 @@ public class KnownSubTypeWithPropertyAttribute(Type subType, string propertyName
 
 internal interface IJsonSubtypes
 {
-    Type GetType(JsonDocument jObject, Type parentType, JsonSerializerOptions jsonSerializerOptions);
+    Type GetType(JsonDocument jObject, Type parentType, JsonSerializerOptions jsonSerializerOptions,
+        Action<UnresolvedSubtypeInfo>? onUnresolvedSubtype);
     bool CanConvert(Type toType);
 }
 
-[RequiresUnreferencedCode("JsonSubtypes uses reflection to discover sub-types and properties.")]
-[RequiresDynamicCode("JsonSubtypes requires dynamic code for runtime type creation.")]
 /// <summary>
 /// A JSON converter that deserializes a polymorphic hierarchy from a discriminator property.
 /// The concrete subtype is resolved from an explicit mapping (<see cref="KnownSubTypeAttribute"/>)
-/// or, when no mapping is declared, by matching the discriminator string against a type name.
+/// or, when no mapping is declared and name-based resolution is opted in, by matching the
+/// discriminator string against a type name.
 /// </summary>
 /// <remarks>
 /// <para>
-/// Name-based resolution (used only when no <see cref="KnownSubTypeAttribute"/> mapping is
-/// declared) instantiates the type whose name matches the discriminator, provided it is
-/// assignable from the polymorphic base type and lives in the base type's assembly or in an
-/// assembly registered via <see cref="KnownSubTypeOtherAssembly"/>. Any such type present in
-/// those assemblies can be instantiated with attacker-controlled JSON.
+/// Name-based resolution (disabled by default; opt in only with the unsafe
+/// <see cref="NameBasedResolutionMode"/> option on <see cref="JsonSubTypeConverterAttribute"/> or
+/// <see cref="JsonSubtypesConverterBuilder.AllowUnsafeNameBasedResolution"/>) is used only when no
+/// <see cref="KnownSubTypeAttribute"/> mapping is declared. It instantiates the type whose name
+/// matches the discriminator, provided it is assignable from the polymorphic base type and lives in
+/// the base type's assembly or in an assembly registered via <see cref="KnownSubTypeOtherAssemblyAttribute"/>.
+/// Any such type present in those assemblies can be instantiated with attacker-controlled JSON.
 /// </para>
 /// <para>
-/// Do not expose a name-based hierarchy to untrusted JSON without validating the payload
-/// upstream; prefer an explicit <see cref="KnownSubTypeAttribute"/> mapping whenever the
-/// discriminator can come from outside your own code.
+/// Do not opt in to name-based resolution for a hierarchy exposed to untrusted JSON without
+/// validating the payload upstream; prefer an explicit <see cref="KnownSubTypeAttribute"/> mapping
+/// whenever the discriminator can come from outside your own code.
 /// </para>
 /// </remarks>
+[RequiresUnreferencedCode("JsonSubtypes uses reflection to discover sub-types and properties.")]
+[RequiresDynamicCode("JsonSubtypes requires dynamic code for runtime type creation.")]
 public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
 {
     private static readonly ConcurrentDictionary<Type, Action<Utf8JsonWriter, object, JsonSerializerOptions>>
@@ -143,23 +188,36 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
     private readonly NullableDictionary<object, Type>? _subTypeMapping;
     private readonly List<TypeWithPropertyMatchingAttributes>? _typesByPropertyPresence;
     private readonly Type? _fallbackType;
+    private readonly bool _allowNameBasedResolution;
     private readonly bool _serializeDiscriminatorProperty;
     private readonly bool _addDiscriminatorFirst;
     private readonly Dictionary<Type, object?>? _runtimeTypeToDiscriminator;
     private readonly Assembly[] _additionalAssemblies;
+    private readonly Action<UnresolvedSubtypeInfo>? _onUnresolvedSubtype;
 
     // Cached discriminator key type, so GetTypeFromMapping does not re-scan the mapping keys on
     // every object. Invalidate with RegisterDynamicSubtype when the mapping mutates.
     private Type? _mappingKeyType;
 
-    public JsonSubtypes()
+    public JsonSubtypes() : this(null, false)
     {
-        _additionalAssemblies = [];
     }
 
-    public JsonSubtypes(string? jsonDiscriminatorPropertyName)
+    public JsonSubtypes(string? jsonDiscriminatorPropertyName) : this(jsonDiscriminatorPropertyName, false)
+    {
+    }
+
+#pragma warning disable CS0618
+    public JsonSubtypes(string? jsonDiscriminatorPropertyName, NameBasedResolutionMode nameBasedResolution)
+        : this(jsonDiscriminatorPropertyName, nameBasedResolution == NameBasedResolutionMode.Unsafe)
+#pragma warning restore CS0618
+    {
+    }
+
+    private JsonSubtypes(string? jsonDiscriminatorPropertyName, bool allowNameBasedResolution)
     {
         _jsonDiscriminatorPropertyName = jsonDiscriminatorPropertyName;
+        _allowNameBasedResolution = allowNameBasedResolution;
         _serializeDiscriminatorProperty = jsonDiscriminatorPropertyName != null;
         _addDiscriminatorFirst = true;
         _additionalAssemblies = [];
@@ -171,14 +229,17 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
         Type? fallbackType,
         bool serializeDiscriminatorProperty,
         bool addDiscriminatorFirst,
-        Assembly[] additionalAssemblies) : this(jsonDiscriminatorPropertyName)
+        bool allowNameBasedResolution = false,
+        Action<UnresolvedSubtypeInfo>? onUnresolvedSubtype = null,
+        Assembly[]? additionalAssemblies = null) : this(jsonDiscriminatorPropertyName, allowNameBasedResolution)
     {
         _subTypeMapping = subTypeMapping;
         _typesByPropertyPresence = typesByPropertyPresence;
         _fallbackType = fallbackType;
         _serializeDiscriminatorProperty = serializeDiscriminatorProperty;
         _addDiscriminatorFirst = addDiscriminatorFirst;
-        _additionalAssemblies = additionalAssemblies;
+        _additionalAssemblies = additionalAssemblies ?? [];
+        _onUnresolvedSubtype = onUnresolvedSubtype;
         if (subTypeMapping != null)
         {
             _runtimeTypeToDiscriminator = new Dictionary<Type, object?>();
@@ -201,25 +262,34 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
     /// scanning an assembly. The last registration for a discriminator wins, like the builder.
     /// </summary>
     /// <remarks>
-    /// Call this during setup, before the converter is used for serialization. It mutates the
-    /// mapping and its caches, which is not safe concurrently with serialization on another
-    /// thread; the mapping is otherwise read-only once built.
+    /// Intended for setup time: call it before sharing the converter or its
+    /// <see cref="JsonSerializerOptions"/> with concurrent readers. The converter's mappings are
+    /// not synchronized, so concurrent registration and (de)serialization is not supported.
+    /// Only converters built by <see cref="JsonSubtypesConverterBuilder.Build"/> support runtime
+    /// registration; converters created through <see cref="JsonSubTypeConverterAttribute"/> read
+    /// their mappings from attributes and reject this call.
     /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="discriminator"/> or
+    /// <paramref name="type"/> is <c>null</c>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="type"/> is not a concrete,
+    /// assignable subtype of <c>T</c>.</exception>
+    /// <exception cref="InvalidOperationException">The converter was not created by
+    /// <see cref="JsonSubtypesConverterBuilder.Build"/>.</exception>
     public void RegisterDynamicSubtype(object discriminator, Type type)
     {
         ArgumentNullException.ThrowIfNull(discriminator);
         ArgumentNullException.ThrowIfNull(type);
-
-        if (type.IsAbstract || type.IsInterface || !typeof(T).IsAssignableFrom(type))
+        if (!typeof(T).IsAssignableFrom(type) || type.IsAbstract || type.IsInterface || type.IsGenericTypeDefinition)
         {
             throw new ArgumentException(
-                $"Type {type.FullName} is not a concrete subtype assignable from {typeof(T).FullName}.", nameof(type));
+                $"Type {type.FullName} is not a concrete subtype of {typeof(T).FullName}.",
+                nameof(type));
         }
 
         if (_subTypeMapping == null)
         {
             throw new InvalidOperationException(
-                "RegisterDynamicSubtype requires a builder-built converter. Build one with JsonSubtypesConverterBuilder.Of(...).Build() first.");
+                "RegisterDynamicSubtype requires a converter built by JsonSubtypesConverterBuilder.Build(). Converters created through [JsonSubTypeConverter] resolve subtypes from attributes and do not support runtime registration.");
         }
 
         // All discriminators of one converter must share a type (the mapping is resolved by key
@@ -241,7 +311,7 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
 
     public override T? Read(ref Utf8JsonReader reader, Type objectType, JsonSerializerOptions serializer)
     {
-        return ReadJson(ref reader, objectType, serializer);
+        return (T?)ReadJson(ref reader, objectType, serializer);
     }
 
     public override void Write(Utf8JsonWriter writer, T? value, JsonSerializerOptions serializer)
@@ -453,7 +523,7 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
         [
             .. type
                 .GetProperties(BindingFlags.Instance | BindingFlags.Public)
-                .Where(p => p.GetMethod != null && !p.GetMethod.IsAbstract)
+                .Where(p => p.GetMethod != null && !p.GetMethod.IsAbstract && p.GetIndexParameters().Length == 0)
                 .Select(p =>
                 {
                     JsonPropertyNameAttribute? nameAttribute = p.GetCustomAttribute<JsonPropertyNameAttribute>();
@@ -548,7 +618,7 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
     private static readonly ConcurrentDictionary<Type, Func<object>>
         BaseTypeFactoryCache = new();
 
-    private static T ReadPlainObject(JsonElement jObject, Type targetType, JsonSerializerOptions serializer)
+    private static object ReadPlainObject(JsonElement jObject, Type targetType, JsonSerializerOptions serializer)
     {
         object instance;
         try
@@ -565,7 +635,7 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
         Action<object, JsonElement, JsonSerializerOptions> readerFn =
             BaseTypeObjectReaderCache.GetOrAdd(targetType, static type => BuildBaseTypeObjectReader(type));
         readerFn(instance, jObject, serializer);
-        return (T)instance;
+        return instance;
     }
 
     private static Action<object, JsonElement, JsonSerializerOptions> BuildBaseTypeObjectReader(Type type)
@@ -575,6 +645,7 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
             .. type
                 .GetProperties(BindingFlags.Instance | BindingFlags.Public)
                 .Where(p => p.SetMethod != null && !p.SetMethod.IsStatic &&
+                            p.GetIndexParameters().Length == 0 &&
                             !IsIgnoredOnRead(p.GetCustomAttribute<JsonIgnoreAttribute>()))
         ];
 
@@ -597,7 +668,7 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
         };
     }
 
-    private T? ReadJson(ref Utf8JsonReader reader, Type objectType, JsonSerializerOptions serializer)
+    private object? ReadJson(ref Utf8JsonReader reader, Type objectType, JsonSerializerOptions serializer)
     {
         while (reader.TokenType == JsonTokenType.Comment)
         {
@@ -607,7 +678,7 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
         switch (reader.TokenType)
         {
             case JsonTokenType.Null:
-                return null;
+                return default;
             case JsonTokenType.StartObject:
                 return ReadObject(ref reader, objectType, serializer);
             case JsonTokenType.StartArray:
@@ -618,7 +689,7 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
                     throw new JsonException($"Impossible to read JSON array to fill type: {objectType.Name}");
                 }
 
-                return (T)ReadArray(ref reader, objectType, elementType, serializer);
+                return ReadArray(ref reader, objectType, elementType, serializer);
             }
             default:
                 throw new JsonException($"Unrecognized token: {reader.TokenType}");
@@ -666,7 +737,7 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
         return genericTypeArguments.FirstOrDefault();
     }
 
-    private T? ReadObject(ref Utf8JsonReader reader, Type objectType, JsonSerializerOptions serializer)
+    private object? ReadObject(ref Utf8JsonReader reader, Type objectType, JsonSerializerOptions serializer)
     {
         JsonDocument jObject = JsonDocument.ParseValue(ref reader);
 
@@ -682,14 +753,52 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
             return ReadPlainObject(jObject.RootElement, targetType, serializer);
         }
 
-        return (T?)jObject.RootElement.Deserialize(targetType, serializer);
+        return JsonSerializer.Deserialize(jObject.RootElement, targetType, serializer);
     }
 
-    Type IJsonSubtypes.GetType(JsonDocument jObject, Type parentType, JsonSerializerOptions jsonSerializerOptions)
+    Type IJsonSubtypes.GetType(JsonDocument jObject, Type parentType, JsonSerializerOptions jsonSerializerOptions,
+        Action<UnresolvedSubtypeInfo>? onUnresolvedSubtype)
     {
-        Type? resolvedType = _jsonDiscriminatorPropertyName == null ? GetTypeByPropertyPresence(jObject, parentType, jsonSerializerOptions) : GetTypeFromDiscriminatorValue(jObject, parentType, jsonSerializerOptions);
+        Type? resolvedType;
+        if (_jsonDiscriminatorPropertyName == null)
+        {
+            resolvedType = GetTypeByPropertyPresence(jObject, parentType, jsonSerializerOptions);
+        }
+        else
+        {
+            resolvedType = GetTypeFromDiscriminatorValue(jObject, parentType, jsonSerializerOptions);
+        }
 
-        return resolvedType ?? GetFallbackSubType(parentType) ?? parentType;
+        if (resolvedType != null)
+        {
+            return resolvedType;
+        }
+
+        Type? fallbackSubtype = GetFallbackSubType(parentType);
+        NotifyUnresolvedSubtype(jObject, parentType, jsonSerializerOptions, fallbackSubtype,
+            _onUnresolvedSubtype ?? onUnresolvedSubtype);
+        return fallbackSubtype ?? parentType;
+    }
+
+    private void NotifyUnresolvedSubtype(JsonDocument jObject, Type parentType,
+        JsonSerializerOptions jsonSerializerOptions, Type? fallbackSubtype,
+        Action<UnresolvedSubtypeInfo>? onUnresolvedSubtype)
+    {
+        if (onUnresolvedSubtype == null)
+        {
+            return;
+        }
+
+        object? discriminatorValue = null;
+        bool hasDiscriminator = false;
+        if (TryGetDiscriminatorElement(jObject, jsonSerializerOptions, out JsonElement discriminatorElement))
+        {
+            hasDiscriminator = true;
+            discriminatorValue = NormalizeDiscriminatorValue(discriminatorElement);
+        }
+
+        onUnresolvedSubtype(new UnresolvedSubtypeInfo(parentType, _jsonDiscriminatorPropertyName,
+            discriminatorValue, hasDiscriminator, fallbackSubtype));
     }
 
     private Type GetType(JsonDocument jObject, Type parentType, JsonSerializerOptions serializer)
@@ -704,7 +813,7 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
             return targetType;
         }
 
-        targetType = currentTypeResolver.GetType(jObject, targetType, serializer);
+        targetType = currentTypeResolver.GetType(jObject, targetType, serializer, _onUnresolvedSubtype);
         if (targetType == parentType)
         {
             return targetType;
@@ -724,7 +833,7 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
         currentTypeResolver = nestedResolver;
         while (currentTypeResolver != null && currentTypeResolver != lastTypeResolver)
         {
-            targetType = currentTypeResolver.GetType(jObject, targetType, serializer);
+            targetType = currentTypeResolver.GetType(jObject, targetType, serializer, _onUnresolvedSubtype);
             if (!visitedTypes.Add(targetType))
             {
                 break;
@@ -749,11 +858,22 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
         JsonSubTypeConverterAttribute? jsonConverterAttribute =
             ConverterAttributeCache.GetOrAdd(target, static type =>
                 GetAttribute<JsonSubTypeConverterAttribute>(type.GetTypeInfo()));
-        if (jsonConverterAttribute?.ConverterType is { IsGenericType: true, GenericTypeArguments.Length: > 0 } &&
-            typeof(T).IsAssignableFrom(jsonConverterAttribute.ConverterType.GenericTypeArguments[0]))
+        if (jsonConverterAttribute != null)
         {
-            return AttributeResolverCache.GetOrAdd((typeof(T), target),
-                static key => CreateTypeResolver(key.Item2));
+            Type? converterType = jsonConverterAttribute.ConverterType ?? typeof(JsonSubtypes<>);
+            if (converterType.IsGenericTypeDefinition)
+            {
+                converterType = converterType.MakeGenericType(target);
+            }
+
+            if (converterType.IsGenericType &&
+                converterType.GenericTypeArguments.Length > 0 &&
+                (typeof(T).IsAssignableFrom(converterType.GenericTypeArguments[0]) ||
+                 target.IsAssignableFrom(converterType.GenericTypeArguments[0])))
+            {
+                return AttributeResolverCache.GetOrAdd((typeof(T), target),
+                    static key => CreateTypeResolver(key.Item2));
+            }
         }
 
         // Linear scan without a LINQ Where iterator; the collection is small and this is only
@@ -774,8 +894,15 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
         JsonSubTypeConverterAttribute? attribute =
             ConverterAttributeCache.GetOrAdd(targetType, static type =>
                 GetAttribute<JsonSubTypeConverterAttribute>(type.GetTypeInfo()));
-        return (IJsonSubtypes)Activator.CreateInstance(attribute!.ConverterType!,
-            attribute.DiscriminatorPropertyName)!;
+        Type converterType = attribute!.ConverterType ?? typeof(JsonSubtypes<>);
+        if (converterType.IsGenericTypeDefinition)
+        {
+            converterType = converterType.MakeGenericType(targetType);
+        }
+
+        return (IJsonSubtypes)Activator.CreateInstance(converterType,
+            attribute.DiscriminatorPropertyName,
+            attribute.NameBasedResolution)!;
     }
 
     private Type? GetTypeByPropertyPresence(JsonDocument jObject, Type parentType,
@@ -829,12 +956,40 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
         ];
     }
 
+    private bool TryGetDiscriminatorElement(JsonDocument jObject, JsonSerializerOptions jsonSerializerOptions,
+        out JsonElement discriminatorValue)
+    {
+        if (_jsonDiscriminatorPropertyName == null)
+        {
+            discriminatorValue = default;
+            return false;
+        }
+
+        return TryGetValueInJson(jObject.RootElement, _jsonDiscriminatorPropertyName, jsonSerializerOptions,
+            out discriminatorValue);
+    }
+
+    private static object? NormalizeDiscriminatorValue(JsonElement discriminatorValue)
+    {
+        return discriminatorValue.ValueKind switch
+        {
+            JsonValueKind.Null or JsonValueKind.Undefined => null,
+            JsonValueKind.String => discriminatorValue.GetString(),
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            JsonValueKind.Number => discriminatorValue.TryGetInt64(out long integerValue)
+                ? integerValue
+                : discriminatorValue.TryGetDouble(out double doubleValue)
+                    ? doubleValue
+                    : discriminatorValue.GetRawText(),
+            _ => discriminatorValue.GetRawText()
+        };
+    }
+
     private Type? GetTypeFromDiscriminatorValue(JsonDocument jObject, Type parentType,
         JsonSerializerOptions jsonSerializerOptions)
     {
-        if (_jsonDiscriminatorPropertyName == null ||
-            !TryGetValueInJson(jObject.RootElement, _jsonDiscriminatorPropertyName, jsonSerializerOptions,
-                out JsonElement discriminatorValue))
+        if (!TryGetDiscriminatorElement(jObject, jsonSerializerOptions, out JsonElement discriminatorValue))
         {
             return null;
         }
@@ -843,6 +998,11 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
         if (typeMapping.Entries().Any())
         {
             return GetTypeFromMapping(typeMapping, discriminatorValue, jsonSerializerOptions);
+        }
+
+        if (!_allowNameBasedResolution)
+        {
+            return null;
         }
 
         string? discriminatorStringValue = discriminatorValue.ValueKind switch
@@ -927,27 +1087,53 @@ public class JsonSubtypes<T> : JsonConverter<T>, IJsonSubtypes where T : class
         }
 
         string? parentTypeFullName = parentType.FullName;
-        string? searchLocation = parentTypeFullName?[..^parentType.Name.Length];
+        string? searchLocation = parentTypeFullName == null
+            ? null
+            : parentTypeFullName.Substring(0, parentTypeFullName.Length - parentType.Name.Length);
 
-        Assembly[] attributeAssemblies = TypeResolution.GetSearchAssemblies(parentType);
-        IEnumerable<Assembly> assemblies = attributeAssemblies
-            .Concat(instanceAssemblies.Where(a => !attributeAssemblies.Contains(a)));
-        foreach (Assembly assembly in assemblies)
+        Type? typeByName = FindTypeByName(typeName, searchLocation, parentType, parentType.Assembly);
+        if (typeByName != null)
         {
-            Type? typeByName = assembly.GetType(typeName);
-            if (typeByName == null && searchLocation != null)
-            {
-                typeByName = assembly.GetType(searchLocation + typeName, false, true);
-            }
+            return typeByName;
+        }
 
-            TypeInfo? typeByNameInfo = typeByName?.GetTypeInfo();
-            if (typeByNameInfo != null && parentType.IsAssignableFrom(typeByNameInfo))
+        foreach (string assemblyName in OtherAssemblyTypeResolution.GetDeclaredAssemblyNames(parentType))
+        {
+            Assembly? assembly = OtherAssemblyTypeResolution.FindLoadedAssembly(assemblyName);
+            if (assembly != null && assembly != parentType.Assembly)
+            {
+                typeByName = FindTypeByName(typeName, searchLocation, parentType, assembly);
+                if (typeByName != null)
+                {
+                    return typeByName;
+                }
+            }
+        }
+
+        foreach (Assembly assembly in instanceAssemblies)
+        {
+            typeByName = FindTypeByName(typeName, searchLocation, parentType, assembly);
+            if (typeByName != null)
             {
                 return typeByName;
             }
         }
 
         return null;
+    }
+
+    private static Type? FindTypeByName(string typeName, string? searchLocation, TypeInfo parentType, Assembly assembly)
+    {
+        Type? typeByName = assembly.GetType(typeName);
+        if (typeByName == null && searchLocation != null)
+        {
+            typeByName = assembly.GetType(searchLocation + typeName, false, true);
+        }
+
+        TypeInfo? typeByNameInfo = typeByName?.GetTypeInfo();
+        return typeByNameInfo != null && parentType.IsAssignableFrom(typeByNameInfo)
+            ? typeByName
+            : null;
     }
 
     private Type? GetTypeFromMapping(NullableDictionary<object, Type> typeMapping,

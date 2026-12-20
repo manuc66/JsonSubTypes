@@ -2,6 +2,49 @@
 
 How to move between the packages and engines. Each section shows the same scenario before and after, and lists what actually changes in behaviour — not what would be nice to change.
 
+## Migrating to JsonSubTypes 3.0.0 / JsonSubTypes.Text.Json 1.0.0-rc.5
+
+### Name-based subtype resolution is now opt-in
+
+When no explicit subtype mapping is declared (`[KnownSubType]` / `[JsonSubTypes.KnownSubType]`, `RegisterSubtype`, property-presence attributes or `RegisterSubtypeWithProperty`), the converter no longer turns the JSON discriminator into a type name by default.
+
+**If the hierarchy declares explicit mappings:** nothing changes.
+
+**If your code relied on implicit name-based resolution:** deserialization now behaves as follows:
+
+- abstract/interface base type with no fallback throws (`JsonSerializationException` on Newtonsoft.Json, `JsonException` on System.Text.Json);
+- concrete base type with no fallback deserializes as the **base type** (no exception; subtype members are not populated);
+- a configured fallback subtype is used instead of matching the discriminator by name.
+
+Prefer replacing implicit resolution with explicit mappings. If name-based resolution is intentional and the discriminator is trusted or validated upstream, opt in explicitly (this emits a `CS0618` obsolete warning):
+
+```csharp
+// Newtonsoft.Json attribute
+[JsonConverter(typeof(JsonSubtypes), "Kind", NameBasedResolutionMode.Unsafe)]
+
+// Newtonsoft.Json builder
+JsonSubtypesConverterBuilder.Of<Animal>("Kind").AllowUnsafeNameBasedResolution().Build();
+
+// System.Text.Json attribute
+[JsonSubTypeConverter(typeof(JsonSubtypes<Animal>), "Kind", NameBasedResolution = NameBasedResolutionMode.Unsafe)]
+
+// System.Text.Json builder or direct converter
+JsonSubtypesConverterBuilder.Of<Animal>("Kind").AllowUnsafeNameBasedResolution().Build();
+new JsonSubtypes<Animal>("Kind", NameBasedResolutionMode.Unsafe);
+```
+
+### Cross-assembly subtype resolution
+
+The global `JsonSubTypesTypeResolution.AddAssembly(assembly)` / `RemoveAssembly` / `ClearAssemblies` registry is removed:
+
+- declare `[KnownSubTypeOtherAssembly("AssemblyName")]` on the base type to search another assembly by name (the assembly must be loaded when a subtype is resolved), or call `RegisterSubtypeAssembly(assembly)` on the builder for an assembly loaded at runtime;
+- both paths above resolve subtypes by name, so they also require the unsafe opt-in shown above;
+- a plugin subtype that declares its own discriminator value (`[KnownSubTypeOf(typeof(Base), "value")]`) is an explicit mapping: scan its assembly with `RegisterSubtypeAssembly(assembly)` and no unsafe opt-in is needed. The converter can also register a single type after `Build()` with `RegisterDynamicSubtype(discriminator, type)` (setup time only, before concurrent use).
+
+### Detecting unresolved subtypes
+
+`OnUnresolvedSubtype` is available on the builders of both packages (`.OnUnresolvedSubtype(info => ...)`) and reports each element whose subtype could not be resolved, with its parent type, discriminator name/value, presence flag and fallback. This is useful during migration to find discriminators that relied on implicit name resolution. On System.Text.Json it is supported by `Build()`; `BuildResolver()` / `BuildResolvers()` reject it with `NotSupportedException`. See the “Detecting unregistered subtypes” section of the README.
+
 ## Newtonsoft.Json → JsonSubTypes.Text.Json (converter)
 
 The two packages share the same configuration model (attributes and `JsonSubtypesConverterBuilder`), so most code moves over line by line.
@@ -24,7 +67,7 @@ JsonConvert.DeserializeObject<Animal>("{\"Kind\":\"Dog\",\"Breed\":\"Rex\"}");
 **After (System.Text.Json):**
 
 ```csharp
-[JsonSubTypeConverter(typeof(JsonSubtypes<Animal>), "Kind")]
+[JsonSubTypeConverter("Kind")]
 [KnownSubType(typeof(Dog), "Dog")]
 [KnownSubType(typeof(Cat), "Cat")]
 public class Animal
@@ -41,8 +84,9 @@ JsonSerializer.Deserialize<Animal>("{\"Kind\":\"Dog\",\"Breed\":\"Rex\"}", optio
 
 Mechanical differences:
 
-- `[JsonConverter(typeof(JsonSubtypes), "Kind")]` becomes `[JsonSubTypeConverter(typeof(JsonSubtypes<Animal>), "Kind")]` — the STJ converter is generic over the base type.
+- `[JsonConverter(typeof(JsonSubtypes), "Kind")]` becomes `[JsonSubTypeConverter("Kind")]` — the converter is `JsonSubtypes<T>`, closed over the annotated type. The explicit `[JsonSubTypeConverter(typeof(JsonSubtypes<Animal>), "Kind")]` form is equivalent.
 - `[JsonSubtypes.KnownSubType]` becomes `[KnownSubType]` (import `JsonSubTypes.Text.Json`).
+- `[JsonSubtypes.FallBackSubType]` becomes `[FallbackSubType]` — the STJ spelling is `Fallback`, not `FallBack`, so the attribute must be renamed; the builder's `SetFallbackSubtype` keeps the name it has on both sides.
 - `JsonConvert.SerializeObject`/`DeserializeObject` become `JsonSerializer.Serialize`/`Deserialize`, and you must pass a `JsonSerializerOptions` (there is no equivalent of `DefaultSettings`).
 - The builder (`JsonSubtypesConverterBuilder.Of(...)`, `RegisterSubtype`, `SerializeDiscriminatorProperty`) is the same shape. `JsonSubtypesWithPropertyConverterBuilder` likewise.
 
@@ -53,8 +97,8 @@ Behaviour that actually differs — check your tests against these:
 - **Property order differs.** STJ emits most-derived-first; there is no `[JsonProperty(Order = N)]` support.
 - **`MaxDepth` needs one more level** because the write path round-trips through a `JsonDocument`.
 - **Fallback paths are narrower**: serializing the base type directly or an unknown discriminator uses a reflection-based path that honors `[JsonIgnore]`, `[JsonPropertyName]`, naming policy and `DefaultIgnoreCondition`, but not per-property `[JsonConverter]`, `[JsonInclude]` fields, `required` members or parameterized constructors.
-- **Cross-assembly subtypes** require opt-in: `[KnownSubTypeOtherAssembly("AssemblyName")]` on the base type; Newtonsoft never supported them.
-- **Security**: the name-based resolution warning in the README applies to both; see the [security section](./#security) there.
+- **Cross-assembly subtypes** resolved by name require two opt-ins: `[KnownSubTypeOtherAssembly("AssemblyName")]` on the base type or `RegisterSubtypeAssembly(assembly)` on the builder, **and** unsafe name-based resolution (`NameBasedResolutionMode.Unsafe` / `AllowUnsafeNameBasedResolution()`). A subtype that declares its own discriminator value with `[KnownSubTypeOf(typeof(Base), "value")]` is an explicit mapping and needs only `RegisterSubtypeAssembly(assembly)`; Newtonsoft never supported cross-assembly subtypes.
+- **Security**: name-based resolution is opt-in in both packages (`NameBasedResolutionMode.Unsafe`); see the [security section](./#security) in the README and the 3.0.0 migration notes above.
 
 ## Between the System.Text.Json engines
 
