@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -426,6 +425,20 @@ namespace JsonSubTypes.Tests.EdgeCases
     }
 
     public sealed class KnownSubtypeParentDerived : KnownSubtypeParent
+    {
+    }
+
+    public class NullDiscriminatorBase
+    {
+        public string Kind { get; set; }
+    }
+
+    public sealed class NullDiscriminatorSub : NullDiscriminatorBase
+    {
+        public int Value { get; set; }
+    }
+
+    public sealed class OtherNullDiscriminatorSub : NullDiscriminatorBase
     {
     }
 
@@ -1135,30 +1148,31 @@ namespace JsonSubTypes.Tests.EdgeCases
         }
 
         [Test]
-        public void TypeResolution_AddRemoveClearAssemblies()
+        public void NullDiscriminator_MappingIsResolved()
         {
-            Assembly assembly = typeof(EdgeCaseMutationTests).Assembly;
-            try
-            {
-                JsonSubTypesTypeResolution.ClearAssemblies();
-                Assert.That(JsonSubTypesTypeResolution.SearchAssemblies, Is.Empty);
+            var options = new JsonSerializerOptions();
+            options.Converters.Add(JsonSubtypesConverterBuilder
+                .Of<NullDiscriminatorBase>("Kind")
+                .RegisterSubtype<NullDiscriminatorSub>(null)
+                .Build());
 
-                JsonSubTypesTypeResolution.AddAssembly(assembly);
-                JsonSubTypesTypeResolution.AddAssembly(assembly);
-                Assert.That(JsonSubTypesTypeResolution.SearchAssemblies, Is.EqualTo(new[] { assembly }));
+            var result = JsonSerializer.Deserialize<NullDiscriminatorBase>(
+                "{\"Kind\":null,\"Value\":7}", options);
 
-                JsonSubTypesTypeResolution.RemoveAssembly(assembly);
-                Assert.That(JsonSubTypesTypeResolution.SearchAssemblies, Is.Empty);
-                Assert.DoesNotThrow(() => JsonSubTypesTypeResolution.RemoveAssembly(assembly));
+            Assert.That(result, Is.InstanceOf<NullDiscriminatorSub>());
+            Assert.That(((NullDiscriminatorSub)result!).Value, Is.EqualTo(7));
+        }
 
-                JsonSubTypesTypeResolution.AddAssembly(assembly);
-                JsonSubTypesTypeResolution.ClearAssemblies();
-                Assert.That(JsonSubTypesTypeResolution.SearchAssemblies, Is.Empty);
-            }
-            finally
-            {
-                JsonSubTypesTypeResolution.ClearAssemblies();
-            }
+        [Test]
+        public void NullDiscriminator_DuplicateMappingThrowsWithMessage()
+        {
+            var exception = Assert.Throws<ArgumentException>(() =>
+                JsonSubtypesConverterBuilder
+                    .Of<NullDiscriminatorBase>("Kind")
+                    .RegisterSubtype<NullDiscriminatorSub>(null)
+                    .RegisterSubtype<OtherNullDiscriminatorSub>(null));
+
+            Assert.That(exception!.Message, Does.Contain("same key"));
         }
     }
 }

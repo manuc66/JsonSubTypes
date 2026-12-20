@@ -32,7 +32,7 @@ internal class NullableDictionary<TKey, TValue> where TKey : notnull
         {
             if (_hasNullKey)
             {
-                throw new ArgumentException();
+                throw new ArgumentException("An item with the same key (null) has already been added.");
             }
 
             _hasNullKey = true;
@@ -41,6 +41,19 @@ internal class NullableDictionary<TKey, TValue> where TKey : notnull
         else
         {
             _dictionary.Add(key, value);
+        }
+    }
+
+    public void Set(TKey? key, TValue value)
+    {
+        if (key is null)
+        {
+            _hasNullKey = true;
+            _nullKeyValue = value;
+        }
+        else
+        {
+            _dictionary[key] = value;
         }
     }
 
