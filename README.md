@@ -267,7 +267,7 @@ with its own callback keeps its own). The same API is available on
 
 ## System.Text.Json variant
 
-> **Status: experimental.** The `JsonSubTypes.Text.Json` package is a **release candidate** (`1.0.0-rc.x`) and not yet part of the project's stable offering. The code is covered by unit tests, FsCheck property-based tests and Stryker.NET mutation testing (290 tests, mutation score above 94%) and the API is complete, but the stable `1.0.0` release will follow once the package has been exercised in more real-world projects.
+> **Status: experimental.** The `JsonSubTypes.Text.Json` package is a **release candidate** (`1.0.0-rc.x`) and not yet part of the project's stable offering. The code is covered by unit tests, FsCheck property-based tests and Stryker.NET mutation testing (296 tests, mutation score above 94%) and the API is complete, but the stable `1.0.0` release will follow once the package has been exercised in more real-world projects.
 
 A variant of the library for `System.Text.Json` (.NET 8+) is available in the `JsonSubTypes.Text.Json` namespace and package. It supports the same attribute-driven and builder-driven API, adapted to `System.Text.Json` idioms.
 
@@ -520,7 +520,7 @@ var json = JsonSerializer.Serialize<Shape>(new Circle { Radius = 2 }, options);
 ```
 ### Property-based and mutation tests
 
-`JsonSubTypes.Text.Json.Tests` contains FsCheck property-based tests (`FsCheckPropertyTests.cs` for the converter core and `PluginPatternPropertyTests.cs` for the plugin pattern) and a Stryker.NET configuration (`stryker-config.json`). Mutation testing is configured to fail below a 90% mutation score:
+`JsonSubTypes.Text.Json.Tests` contains FsCheck property-based tests (`FsCheckPropertyTests.cs` for the converter core, `PluginPatternPropertyTests.cs` for the plugin pattern and `StreamedWritePropertyTests.cs` for the streamed discriminator write) and a Stryker.NET configuration (`stryker-config.json`). Mutation testing is configured to fail below a 90% mutation score:
 
 ```bash
 dotnet tool restore

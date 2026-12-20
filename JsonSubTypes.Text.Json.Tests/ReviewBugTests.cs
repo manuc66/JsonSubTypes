@@ -302,7 +302,7 @@ namespace JsonSubTypes.Tests
             converter.RegisterDynamicSubtype("dog", typeof(SelfDeclaredDog));
 
             // A discriminator of a different type would make the cached key type inconsistent.
-            Assert.Throws<ArgumentException>(() => converter.RegisterDynamicSubtype(1, typeof(SelfDeclaredCat)));
+            Assert.Throws<ArgumentException>(() => converter.RegisterDynamicSubtype(1, typeof(SelfDeclaredDog)));
         }
 
         [Test]
