@@ -15,11 +15,11 @@ __JsonSubTypes__ is a discriminated Json sub-type Converter implementation for .
 `JsonSubTypes` exists in two packages that share the same API and registration model (attributes and `JsonSubtypesConverterBuilder`):
 
 - **`JsonSubTypes`** — for `Newtonsoft.Json`, the original and stable package.
-- **`JsonSubTypes.Text.Json`** (`.NET 8+`) — for `System.Text.Json`. **Experimental**: the API is complete and the code fully tested, but the stable `1.0.0` release is still pending.
+- **`JsonSubTypes.Text.Json`** (`.NET 8+`) — for `System.Text.Json`, stable as of `1.0.0`.
 
 The examples below use the Newtonsoft.Json package; the API is the same for `System.Text.Json`, so read them either way. If you are targeting `System.Text.Json`, then after these examples jump to the [System.Text.Json variant](#systemtextjson-variant) section, which explains the engines available there (`Build()` converter, `BuildResolver()`, AOT generator) and their differences and limitations.
 
-> **Security:** name-based subtype resolution is now opt-in (disabled by default). When no subtype mapping is declared and name-based resolution is not opted in, the converter does not resolve subtypes by name from the JSON discriminator. See the [security section](#security).
+> **Security:** when no explicit subtype mapping is declared, subtypes are not resolved by arbitrary type name: the Newtonsoft.Json converter requires an explicit opt-in (`NameBasedResolutionMode.Unsafe`), and the `System.Text.Json` converter only resolves types self-declared with `[KnownSubTypeOf]` or through an application-supplied resolver. See the [security section](#security).
 
 ## DeserializeObject with custom type property name
 
@@ -267,7 +267,7 @@ with its own callback keeps its own). The same API is available on
 
 ## System.Text.Json variant
 
-> **Status: experimental.** The `JsonSubTypes.Text.Json` package is a **release candidate** (`1.0.0-rc.x`) and not yet part of the project's stable offering. The code is covered by unit tests, FsCheck property-based tests and Stryker.NET mutation testing (323 tests, mutation score above 94%) and the API is complete, but the stable `1.0.0` release will follow once the package has been exercised in more real-world projects.
+> **Status: stable (`1.0.0`).** The package is covered by unit tests, FsCheck property-based tests and Stryker.NET mutation testing (324 converter tests, 74 generator tests and 86 generated-converter tests; mutation testing is gated at a 90% break threshold).
 
 A variant of the library for `System.Text.Json` (.NET 8+) is available in the `JsonSubTypes.Text.Json` namespace and package. It supports the same attribute-driven and builder-driven API, adapted to `System.Text.Json` idioms.
 
@@ -434,7 +434,7 @@ public interface IExpression { }
 - Dotted or nested discriminator property paths (e.g. `"nested.property"`) are supported.
 - **Fallback paths**: serializing the base type itself (rather than a subtype) and deserializing an unknown discriminator back to the base use a reflection-based writer/reader, because the base type's contract is owned by the converter (`System.Text.Json` exposes no property metadata for converter-owned types). `[JsonPropertyName]`, `[JsonIgnore]` (including `JsonIgnoreCondition`), the naming policy and `DefaultIgnoreCondition` are honored; per-property `[JsonConverter]`, `[JsonInclude]` fields, `required` members and parameterized constructors are not supported on these two paths.
 - **Performance**: the generator writes an object with a discriminator by serializing it once and re-parsing the JSON (`JsonDocument`) to inject the discriminator property, so payloads spend roughly 2-3x their size in temporary memory on the write path. This is the cost of the generator's architecture and of the `MaxDepth + 1` note above. The converter's write path is streamed instead.
-- **Security**: see the [security section](#security) at the bottom of this section. It applies to both packages; the only difference is the set of assemblies searched for a name-based hit.
+- **Security**: see the [security section](#security) at the bottom of this section. It applies to both packages, which differ in how name-based resolution is restricted.
 - The property-presence builder (`JsonSubtypesWithPropertyConverterBuilder`) registers subtypes by property name, so two subtypes cannot share the same property name through the builder (use `[KnownSubTypeWithProperty]` attributes for that case).
 
 ### Security
@@ -511,7 +511,7 @@ Reproduce the measurements yourself with `dotnet run -c Release --project JsonSu
 | Open hierarchies / subtypes registered at runtime | Converter, or Generator (`RegisterDynamicSubtype`) |
 | Non string/int discriminator values (enums, `null`) | Converter or Generator |
 | Nested or dotted discriminator paths (e.g. `"nested.property"`) | Converter or Generator |
-| Resolution by arbitrary .NET type name / cross-assembly plugins | Converter (built-in), or Generator (`CustomTypeNameResolver` hook) |
+| Resolution by application policy / cross-assembly plugins | Converter (`ResolveSubtypeBy` / `RegisterSubtypeAssembly`), or Generator (`CustomTypeNameResolver` hook) |
 | Migrating an existing JsonSubTypes/Newtonsoft code base | Converter (same API) |
 
 ### Native AOT

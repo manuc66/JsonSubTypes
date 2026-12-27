@@ -4,17 +4,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.0.0] - 2026-12-27
 
 ### JsonSubTypes.Text.Json
 #### Added
 - `SubtypeResolutionContext`, `SubtypeResolver` and `ISubtypeResolver`: application-supplied subtype resolution when no explicit mapping is declared. `JsonSubtypesConverterBuilder.ResolveSubtypeBy(...)` and `JsonSubTypeConverterAttribute.ResolverType` configure it. The context exposes the parent type, configured discriminator property name, presence flag, normalized discriminator value, raw `JsonElement`, configured fallback subtype and serializer options. Returned types are validated (assignable, concrete, not an open generic).
-- Name-based resolution now resolves only types explicitly self-declared with `[KnownSubTypeOf(typeof(Base))]` by name (in the base type's assembly, `[KnownSubTypeOtherAssembly]` or `RegisterSubtypeAssembly`), including in `[KnownSubTypeOtherAssembly]` assemblies; arbitrary types are never resolved by name.
 - Runtime plugin registration: subtypes in another assembly loaded at runtime can declare themselves with `[KnownSubTypeOf]` / `[KnownSubTypeWithPropertyOf]`, and the host registers the assembly with `JsonSubtypesConverterBuilder.RegisterSubtypeAssembly`. `JsonSubtypes<T>.RegisterDynamicSubtype` registers a single subtype directly after the converter is built.
 #### Changed
 - **Breaking:** removed `NameBasedResolutionMode` / `AllowUnsafeNameBasedResolution()` / `JsonSubTypeConverterAttribute.NameBasedResolution` / `JsonSubtypes<T>(string?, NameBasedResolutionMode)` from `JsonSubTypes.Text.Json`. Use `ResolveSubtypeBy` or `ResolverType` for an application-controlled policy.
+- **Breaking:** name-based resolution now resolves only types explicitly self-declared with `[KnownSubTypeOf(typeof(Base))]` by name (in the base type's assembly, an assembly named by `[KnownSubTypeOtherAssembly]` or registered with `RegisterSubtypeAssembly`); arbitrary types are never resolved by name.
+- The discriminator write path streams the payload with `Utf8JsonReader` instead of materializing a `JsonDocument`, reducing allocations and removing the extra `MaxDepth` level on the converter path. Escaped property names are preserved.
+- The base writer follows the declared property type (a base-typed property uses the polymorphic converter), `RegisterDynamicSubtype` validates the subtype and rejects mixed discriminator key types, and the mapping key type is cached instead of being re-scanned per object.
 #### Security
 - The STJ converter no longer exposes arbitrary type-name activation; resolver callbacks receive untrusted discriminator data and must return only explicitly allowed types.
+
+### JsonSubTypes.Text.Json.Aot
+#### Fixed
+- Generated converters in property-presence mode now honor `JsonNamingPolicy` and `PropertyNameCaseInsensitive` when matching presence properties, through the shared `TryGetProperty` helper.
 
 ## [3.0.0] - 2026-12-19
 
