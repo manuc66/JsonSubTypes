@@ -136,6 +136,19 @@ public class FallbackSubTypeAttribute(Type subType) : Attribute
 /// generator. The discriminator property name is required for value-based discrimination; omit
 /// it to use property-presence discrimination (<see cref="KnownSubTypeWithPropertyAttribute"/>).
 /// </summary>
+/// <remarks>
+/// Requires the <c>JsonSubTypes.Text.Json.Aot</c> analyzer package alongside
+/// <c>JsonSubTypes.Text.Json</c>:
+/// <code>
+/// &lt;PackageReference Include="JsonSubTypes.Text.Json.Aot" Version="1.0.1"
+///                   OutputItemType="Analyzer" ReferenceOutputAssembly="false" /&gt;
+/// </code>
+/// Add the generated <c>JsonSubTypesAotConverters.&lt;BaseTypeName&gt;</c> to
+/// <see cref="System.Text.Json.JsonSerializerOptions.Converters"/>. The base type and its
+/// subtypes may be <c>internal</c>; the generated converter matches the base type's
+/// accessibility. Real-world feedback on the generator is welcome at
+/// https://github.com/manuc66/JsonSubTypes/issues/new?template=aot-feedback.md.
+/// </remarks>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Interface, AllowMultiple = false)]
 public class JsonSubTypesAotConverterAttribute : Attribute
 {

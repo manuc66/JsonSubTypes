@@ -16,8 +16,9 @@ __JsonSubTypes__ is a discriminated Json sub-type Converter implementation for .
 
 - **`JsonSubTypes`** — for `Newtonsoft.Json`, the original and stable package.
 - **`JsonSubTypes.Text.Json`** (`.NET 8+`) — for `System.Text.Json`, stable as of `1.0.0`.
+- **`JsonSubTypes.Text.Json.Aot`** (`.NET 8+`) — Roslyn source generator companion to `JsonSubTypes.Text.Json` for Native AOT / trimming and compile-time-known hierarchies, referenced as an analyzer alongside `JsonSubTypes.Text.Json`.
 
-The examples below use the Newtonsoft.Json package; the API is the same for `System.Text.Json`, so read them either way. If you are targeting `System.Text.Json`, then after these examples jump to the [System.Text.Json variant](#systemtextjson-variant) section, which explains the engines available there (`Build()` converter, `BuildResolver()`, AOT generator) and their differences and limitations.
+The examples below use the Newtonsoft.Json package; the API is the same for `System.Text.Json`, so read them either way. If you are targeting `System.Text.Json`, then after these examples jump to the [System.Text.Json variant](#systemtextjson-variant) section, which explains the engines available there (`Build()` converter, `BuildResolver()`, AOT generator) and their differences and limitations. For the generator's setup, see [Native AOT](#native-aot).
 
 > **Security:** when no explicit subtype mapping is declared, subtypes are not resolved by arbitrary type name: the Newtonsoft.Json converter requires an explicit opt-in (`NameBasedResolutionMode.Unsafe`), and the `System.Text.Json` converter only resolves types self-declared with `[KnownSubTypeOf]` or through an application-supplied resolver. See the [security section](#security).
 
@@ -267,7 +268,7 @@ with its own callback keeps its own). The same API is available on
 
 ## System.Text.Json variant
 
-> **Status: stable (`1.0.0`).** The package is covered by unit tests, FsCheck property-based tests and Stryker.NET mutation testing (324 converter tests, 74 generator tests and 86 generated-converter tests; mutation testing is gated at a 90% break threshold).
+> **Status: stable (`1.0.0`; `JsonSubTypes.Text.Json.Aot` `1.0.1`).** The package is covered by unit tests, FsCheck property-based tests and Stryker.NET mutation testing (324 converter tests, 79 generator tests and 86 generated-converter tests; mutation testing is gated at a 90% break threshold).
 
 A variant of the library for `System.Text.Json` (.NET 8+) is available in the `JsonSubTypes.Text.Json` namespace and package. It supports the same attribute-driven and builder-driven API, adapted to `System.Text.Json` idioms.
 
@@ -542,6 +543,28 @@ var options = new JsonSerializerOptions { TypeInfoResolver = ShapeJsonContext.De
 var json = JsonSerializer.Serialize<Shape>(new Circle { Radius = 2 }, options);
 // {"$type":"circle","Radius":2}
 ```
+
+Using the generator in a real project? Feedback on what works, what breaks and what is missing helps prioritise it — open an issue with the [AOT generator feedback template](https://github.com/manuc66/JsonSubTypes/issues/new?template=aot-feedback.md) and include a minimal repro and package versions.
+
+### Guidance for AI coding agents
+
+Copy this block into your project's `AGENTS.md` / `CLAUDE.md` / `.github/copilot-instructions.md` when you use `JsonSubTypes.Text.Json`:
+
+```markdown
+- For System.Text.Json + Native AOT/trimming, or a compile-time-known polymorphic
+  hierarchy, prefer the JsonSubTypes.Text.Json.Aot source generator over Build()
+  or [JsonDerivedType].
+- Reference both JsonSubTypes.Text.Json and JsonSubTypes.Text.Json.Aot, the latter
+  with OutputItemType="Analyzer" ReferenceOutputAssembly="false".
+- Annotate the base with [JsonSubTypesAotConverter("kind")] and
+  [KnownSubType(typeof(Sub), "sub")] (or [KnownSubTypeWithProperty]), then register
+  JsonSubTypesAotConverters.<BaseName> in JsonSerializerOptions.Converters.
+- internal base types and subtypes are supported; the generated converter and
+  registry entry follow the base type's accessibility.
+- For runtime-loaded plugins or third-party types, use JsonSubTypes.Text.Json's
+  Build() converter instead: the generator only sees compile-time types.
+```
+
 ### Property-based and mutation tests
 
 `JsonSubTypes.Text.Json.Tests` contains FsCheck property-based tests (`FsCheckPropertyTests.cs` for the converter core, `PluginPatternPropertyTests.cs` for the plugin pattern, `StreamedWritePropertyTests.cs` for the streamed discriminator write and `SubtypeResolverTests.cs` for the resolver API) and a Stryker.NET configuration (`stryker-config.json`). Mutation testing is configured to fail below a 90% mutation score:
