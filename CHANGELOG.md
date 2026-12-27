@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### JsonSubTypes.Text.Json.Aot
+#### Fixed
+- Generated converters and their `JsonSubTypesAotConverters` registry entries now match the base type's accessibility (`internal` for non-public base types), fixing CS9338/CS0051/CS0050 inconsistent-accessibility errors on internal hierarchies.
+
 ## [1.0.0] - 2026-12-27
 
 ### JsonSubTypes.Text.Json
