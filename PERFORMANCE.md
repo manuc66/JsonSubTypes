@@ -33,6 +33,8 @@ The command runs every benchmark twice: once under the JIT (`DefaultJob`) and on
 
 ### Scenario prefixes
 
+The converter numbers reflect the streamed write path (`Utf8JsonReader`): the write side no longer materializes a `JsonDocument`, which is why the converter's serialization allocations are lower than in earlier revisions. The generator numbers still reflect its `JsonDocument` round-trip (see the README).
+
 Each benchmark class uses a scenario prefix on its method names, so the result rows are unambiguous when the whole suite runs:
 
 - **`Single_`** (`PolymorphismBenchmarks`): a `Cat` declared as its `Animal` base (two `int` properties).
