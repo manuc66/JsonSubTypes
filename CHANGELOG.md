@@ -6,6 +6,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### JsonSubTypes.Text.Json
+#### Added
+- `SubtypeResolutionContext`, `SubtypeResolver` and `ISubtypeResolver`: application-supplied subtype resolution when no explicit mapping is declared. `JsonSubtypesConverterBuilder.ResolveSubtypeBy(...)` and `JsonSubTypeConverterAttribute.ResolverType` configure it. The context exposes the parent type, configured discriminator property name, presence flag, normalized discriminator value, raw `JsonElement`, configured fallback subtype and serializer options. Returned types are validated (assignable, concrete, not an open generic).
+- Name-based resolution now resolves only types explicitly self-declared with `[KnownSubTypeOf(typeof(Base))]` by name (in the base type's assembly, `[KnownSubTypeOtherAssembly]` or `RegisterSubtypeAssembly`), including in `[KnownSubTypeOtherAssembly]` assemblies; arbitrary types are never resolved by name.
+#### Changed
+- **Breaking:** removed `NameBasedResolutionMode` / `AllowUnsafeNameBasedResolution()` / `JsonSubTypeConverterAttribute.NameBasedResolution` / `JsonSubtypes<T>(string?, NameBasedResolutionMode)` from `JsonSubTypes.Text.Json`. Use `ResolveSubtypeBy` or `ResolverType` for an application-controlled policy.
+#### Security
+- The STJ converter no longer exposes arbitrary type-name activation; resolver callbacks receive untrusted discriminator data and must return only explicitly allowed types.
+
 ## [3.0.0] - 2026-12-19
 
 ### JsonSubTypes

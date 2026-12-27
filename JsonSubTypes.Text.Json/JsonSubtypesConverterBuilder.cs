@@ -22,7 +22,7 @@ public class JsonSubtypesConverterBuilder
     private bool _addDiscriminatorFirst;
     private bool _ignoreUnrecognizedTypeDiscriminators;
     private bool _fallBackToNearestAncestor;
-    private bool _allowNameBasedResolution;
+    private SubtypeResolver? _subtypeResolver;
     private Action<UnresolvedSubtypeInfo>? _onUnresolvedSubtype;
 
     private JsonSubtypesConverterBuilder(Type baseType, string discriminatorProperty)
@@ -53,11 +53,12 @@ public class JsonSubtypesConverterBuilder
     }
 
     /// <summary>
-    /// Adds an assembly to search, in addition to the base type's own assembly, when resolving
-    /// subtypes by name from the discriminator. Unlike <c>[KnownSubTypeOtherAssembly]</c>, this
-    /// accepts an assembly loaded at runtime, which the attribute cannot name at compile time.
-    /// Types in the assembly that carry <c>[KnownSubTypeOf(base)]</c> with a discriminator value
-    /// are also registered as subtypes of the base type (the self-declaring plugin pattern).
+    /// Adds an assembly to search, in addition to the base type's own assembly, for types
+    /// explicitly self-declared with <c>[KnownSubTypeOf(base)]</c> when resolved by name.
+    /// Unlike <c>[KnownSubTypeOtherAssembly]</c>, this accepts an assembly loaded at runtime,
+    /// which the attribute cannot name at compile time. Types in the assembly that carry
+    /// <c>[KnownSubTypeOf(base, value)]</c> are also registered as explicit mappings for the
+    /// base type (the self-declaring plugin pattern).
     /// </summary>
     public JsonSubtypesConverterBuilder RegisterSubtypeAssembly(Assembly assembly)
     {
@@ -163,16 +164,35 @@ public class JsonSubtypesConverterBuilder
     }
 
     /// <summary>
-    /// Opts in to unsafe name-based subtype resolution when no explicit subtype mapping is declared.
-    /// By default name-based resolution is disabled: only explicitly registered or attributed
-    /// subtypes can be deserialized. Enable this only when you trust the discriminator value
-    /// or have validated the payload upstream.
+    /// Sets the resolver invoked when no explicit subtype mapping is declared for the base type.
+    /// The resolver receives a <see cref="SubtypeResolutionContext"/> and returns the subtype to
+    /// instantiate, or <c>null</c> to leave the value unresolved (fallback applies). Its result
+    /// is validated as a concrete subtype of the base type.
     /// </summary>
-    [Obsolete("Unsafe name-based resolution instantiates arbitrary assignable types from untrusted input. Prefer explicit [KnownSubType] mappings. Only enable when the discriminator is trusted or validated upstream.")]
-    public JsonSubtypesConverterBuilder AllowUnsafeNameBasedResolution()
+    /// <remarks>
+    /// Only supported by <see cref="Build"/>; <see cref="BuildResolver"/> and
+    /// <see cref="BuildResolvers"/> throw <see cref="NotSupportedException"/> when a resolver is
+    /// configured.
+    /// The discriminator comes from the JSON payload. Implementations must only return types from
+    /// an application-controlled policy (allowlist, registry, …), never resolve the discriminator
+    /// string as an unrestricted type name. Prefer explicit <see cref="RegisterSubtype(Type, object?)"/>
+    /// mappings for untrusted input.
+    /// </remarks>
+    public JsonSubtypesConverterBuilder ResolveSubtypeBy(SubtypeResolver resolver)
     {
-        _allowNameBasedResolution = true;
+        ArgumentNullException.ThrowIfNull(resolver);
+        _subtypeResolver = resolver;
         return this;
+    }
+
+    /// <summary>
+    /// Sets the resolver invoked when no explicit subtype mapping is declared for the base type.
+    /// Object form of <see cref="ResolveSubtypeBy(SubtypeResolver)"/>.
+    /// </summary>
+    public JsonSubtypesConverterBuilder ResolveSubtypeBy(ISubtypeResolver resolver)
+    {
+        ArgumentNullException.ThrowIfNull(resolver);
+        return ResolveSubtypeBy(resolver.Resolve);
     }
 
     [RequiresUnreferencedCode("JsonSubTypes.Text.Json uses reflection to create the subtype converter.")]
@@ -208,7 +228,7 @@ public class JsonSubtypesConverterBuilder
                 typeof(Type),
                 typeof(bool),
                 typeof(bool),
-                typeof(bool),
+                typeof(SubtypeResolver),
                 typeof(Action<UnresolvedSubtypeInfo>),
                 typeof(Assembly[])
             ], null);
@@ -222,7 +242,7 @@ public class JsonSubtypesConverterBuilder
         [
             _discriminatorProperty, _subTypeMapping, null, _fallbackType,
                 _serializeDiscriminatorProperty, _addDiscriminatorFirst,
-                _allowNameBasedResolution, _onUnresolvedSubtype,
+                _subtypeResolver, _onUnresolvedSubtype,
                 _additionalAssemblies.ToArray()
         ]);
     }
@@ -332,6 +352,12 @@ public class JsonSubtypesConverterBuilder
 
     private void EnsureResolverOptionsSupported()
     {
+        if (_subtypeResolver != null)
+        {
+            throw new NotSupportedException(
+                "ResolveSubtypeBy is not supported by the native type info resolver. Use Build() to obtain the JsonSubtypes converter instead.");
+        }
+
         if (_onUnresolvedSubtype != null)
         {
             throw new NotSupportedException(

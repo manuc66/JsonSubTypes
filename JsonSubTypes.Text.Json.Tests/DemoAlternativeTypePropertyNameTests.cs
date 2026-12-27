@@ -1,14 +1,13 @@
 ﻿using System.Text.Json;
 using JsonSubTypes.Text.Json;
+using JsonSubTypes.Text.Json.Tests.Shared;
 using NUnit.Framework;
 
 namespace JsonSubTypes.Tests
 {
     namespace FullyQualifiedName
     {
-        #pragma warning disable CS0618
-        [JsonSubTypeConverter(typeof(JsonSubtypes<Animal>), "ClassName", NameBasedResolution = NameBasedResolutionMode.Unsafe)]
-        #pragma warning restore CS0618
+        [JsonSubTypeConverter(typeof(JsonSubtypes<Animal>), "ClassName", ResolverType = typeof(AssemblyNameResolver))]
         public class Animal
         {
             public virtual string ClassName { get; }
@@ -43,9 +42,7 @@ namespace JsonSubTypes.Tests
 
     namespace SimplyQualifiedName
     {
-        #pragma warning disable CS0618
-        [JsonSubTypeConverter(typeof(JsonSubtypes<Animal>), "ClassName", NameBasedResolution = NameBasedResolutionMode.Unsafe)]
-        #pragma warning restore CS0618
+        [JsonSubTypeConverter(typeof(JsonSubtypes<Animal>), "ClassName", ResolverType = typeof(AssemblyNameResolver))]
         public class Animal
         {
             public virtual string ClassName { get; }
@@ -128,10 +125,8 @@ namespace JsonSubTypes.Tests
         [TestFixture]
         public class DemoAlternativeTypePropertyNameTests
         {
-            #pragma warning disable CS0618
-            [JsonSubTypeConverter(typeof(JsonSubtypes<IAnimal>), "Kind", NameBasedResolution = NameBasedResolutionMode.Unsafe)]
-            #pragma warning restore CS0618
-            public interface IAnimal
+                [JsonSubTypeConverter(typeof(JsonSubtypes<IAnimal>), "Kind", ResolverType = typeof(AssemblyNameResolver))]
+                public interface IAnimal
             {
                 string Kind { get; }
             }
@@ -178,10 +173,8 @@ namespace JsonSubTypes.Tests
         [TestFixture]
         public class DemoAlternativeTypePropertyNameTests
         {
-            #pragma warning disable CS0618
-            [JsonSubTypeConverter(typeof(JsonSubtypes<IAnimal>), "Kind", NameBasedResolution = NameBasedResolutionMode.Unsafe)]
-            #pragma warning restore CS0618
-            [FallbackSubType(typeof(UnknownAnimal))]
+                [JsonSubTypeConverter(typeof(JsonSubtypes<IAnimal>), "Kind", ResolverType = typeof(AssemblyNameResolver))]
+                [FallbackSubType(typeof(UnknownAnimal))]
             public interface IAnimal
             {
                 string Kind { get; }

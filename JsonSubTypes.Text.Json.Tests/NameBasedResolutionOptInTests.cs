@@ -2,6 +2,7 @@ using System;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using JsonSubTypes.Text.Json;
+using JsonSubTypes.Text.Json.Tests.Shared;
 using NUnit.Framework;
 
 namespace JsonSubTypes.Tests.TextJsonNameBasedResolution
@@ -22,9 +23,8 @@ namespace JsonSubTypes.Tests.TextJsonNameBasedResolution
         }
     }
 
-    #pragma warning disable CS0618
-    [JsonSubTypeConverter(typeof(JsonSubtypes<OptInBase>), "Kind", NameBasedResolution = NameBasedResolutionMode.Unsafe)]
-    #pragma warning restore CS0618
+    [JsonSubTypeConverter(typeof(JsonSubtypes<OptInBase>), "Kind",
+        ResolverType = typeof(AssemblyNameResolver))]
     public abstract class OptInBase
     {
         public string Kind { get; set; }
@@ -43,17 +43,13 @@ namespace JsonSubTypes.Tests.TextJsonNameBasedResolution
     {
     }
 
-#pragma warning disable CS0618
-    [JsonSubTypeConverter(typeof(JsonSubtypes<TypeOnlyBase>), NameBasedResolution = NameBasedResolutionMode.Unsafe)]
-#pragma warning restore CS0618
+    [JsonSubTypeConverter(typeof(JsonSubtypes<TypeOnlyBase>))]
     public class TypeOnlyBase
     {
         public string Kind { get; set; }
     }
 
-#pragma warning disable CS0618
-    [JsonSubTypeConverter("Kind", NameBasedResolution = NameBasedResolutionMode.Unsafe)]
-#pragma warning restore CS0618
+    [JsonSubTypeConverter("Kind", ResolverType = typeof(AssemblyNameResolver))]
     public abstract class StringCtorBase
     {
         public string Kind { get; set; }
@@ -63,9 +59,7 @@ namespace JsonSubTypes.Tests.TextJsonNameBasedResolution
     {
     }
 
-#pragma warning disable CS0618
-    [JsonSubTypeConverter(NameBasedResolution = NameBasedResolutionMode.Unsafe)]
-#pragma warning restore CS0618
+    [JsonSubTypeConverter]
     [KnownSubTypeWithProperty(typeof(PropertyPresenceSub), "Flag")]
     public class PropertyPresenceBase
     {
@@ -127,13 +121,12 @@ namespace JsonSubTypes.Tests.TextJsonNameBasedResolution
             Assert.IsInstanceOf<PropertyPresenceSub>(value);
         }
 
-#pragma warning disable CS0618
         [Test]
         public void NameBasedResolutionOptInByBuilder()
         {
             JsonConverter converter = JsonSubtypesConverterBuilder
                 .Of<BuilderBase>("Kind")
-                .AllowUnsafeNameBasedResolution()
+                .ResolveSubtypeBy(new AssemblyNameResolver())
                 .Build();
             var options = new JsonSerializerOptions();
             options.Converters.Add(converter);
@@ -142,6 +135,5 @@ namespace JsonSubTypes.Tests.TextJsonNameBasedResolution
 
             Assert.IsInstanceOf<BuilderSub>(value);
         }
-#pragma warning restore CS0618
     }
 }

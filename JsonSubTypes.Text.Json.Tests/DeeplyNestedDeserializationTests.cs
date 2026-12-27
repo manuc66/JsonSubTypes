@@ -38,5 +38,25 @@ namespace JsonSubTypes.Tests
             var obj = JsonSerializer.Deserialize<MainClass>(json, new JsonSerializerOptions { MaxDepth = 128 });
             Assert.That(obj, Is.Not.Null);
         }
+
+        [Test]
+        public void SerializingDeeplyNestedJsonNeedsNoExtraMaxDepth()
+        {
+            var root = new SubTypeClass();
+
+            var current = root;
+            for (var i = 0; i < 64; i++)
+            {
+                var child = new SubTypeClass();
+                current.Child = child;
+                current = child;
+            }
+
+            var options = new JsonSerializerOptions { MaxDepth = 65 };
+            var json = JsonSerializer.Serialize(root, options);
+
+            var obj = JsonSerializer.Deserialize<MainClass>(json, options);
+            Assert.That(obj, Is.Not.Null);
+        }
     }
 }

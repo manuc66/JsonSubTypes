@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using JsonSubTypes.Text.Json;
+using JsonSubTypes.Text.Json.Tests.Shared;
 using NUnit.Framework;
 
 namespace JsonSubTypes.Tests
@@ -357,9 +358,8 @@ namespace JsonSubTypes.Tests
             Assert.AreEqual("Other", notifications[0].DiscriminatorValue);
         }
 
-#pragma warning disable CS0618
         [Test]
-        public void CallbackNotInvokedWhenUnsafeNameResolutionSucceeds()
+        public void CallbackNotInvokedWhenResolverSucceeds()
         {
             var notifications = new List<UnresolvedSubtypeInfo>();
             var options = new JsonSerializerOptions
@@ -368,7 +368,7 @@ namespace JsonSubTypes.Tests
                 {
                     JsonSubtypesConverterBuilder
                         .Of<OpenBase>("Kind")
-                        .AllowUnsafeNameBasedResolution()
+                        .ResolveSubtypeBy(new AssemblyNameResolver())
                         .OnUnresolvedSubtype(notifications.Add)
                         .Build()
                 }
@@ -380,6 +380,5 @@ namespace JsonSubTypes.Tests
             Assert.IsInstanceOf<OpenSub>(result);
             Assert.AreEqual(0, notifications.Count);
         }
-#pragma warning restore CS0618
     }
 }

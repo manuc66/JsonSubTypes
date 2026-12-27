@@ -267,7 +267,7 @@ with its own callback keeps its own). The same API is available on
 
 ## System.Text.Json variant
 
-> **Status: experimental.** The `JsonSubTypes.Text.Json` package is a **release candidate** (`1.0.0-rc.x`) and not yet part of the project's stable offering. The code is covered by unit tests, FsCheck property-based tests and Stryker.NET mutation testing (290 tests, mutation score above 94%) and the API is complete, but the stable `1.0.0` release will follow once the package has been exercised in more real-world projects.
+> **Status: experimental.** The `JsonSubTypes.Text.Json` package is a **release candidate** (`1.0.0-rc.x`) and not yet part of the project's stable offering. The code is covered by unit tests, FsCheck property-based tests and Stryker.NET mutation testing (323 tests, mutation score above 94%) and the API is complete, but the stable `1.0.0` release will follow once the package has been exercised in more real-world projects.
 
 A variant of the library for `System.Text.Json` (.NET 8+) is available in the `JsonSubTypes.Text.Json` namespace and package. It supports the same attribute-driven and builder-driven API, adapted to `System.Text.Json` idioms.
 
@@ -401,25 +401,24 @@ public interface IExpression { }
 - With `System.Text.Json`, the converter is only applied when the static type is the polymorphic base type (or a base-typed property/collection), matching the native `[JsonDerivedType]` behavior. The Newtonsoft version also applies converters when serializing a value whose static type is a concrete subtype.
 - A property declared with a base class or interface type is serialized using the **declared type's contract**: subtype members are omitted unless a converter that claims the declared type is applied (attribute on the type, or builder registered in `JsonSerializerOptions`). The Newtonsoft version serialized the runtime type by default.
 - Property order differs: `System.Text.Json` emits properties most-derived-first, while the Newtonsoft version honored `[JsonProperty(Order = N)]`. There is no `Order` support in `System.Text.Json`.
-- Deeply nested graphs need `MaxDepth` about one level higher than with the Newtonsoft/plain serialization: the discriminator write path round-trips through a `JsonDocument`, which consumes one depth level. (A 64-level chain requires `MaxDepth = 66` instead of 65.)
-- Name-based type resolution stays scoped to the base type's assembly by default. Cross-assembly subtypes resolved by name require two explicit opt-ins: `[KnownSubTypeOtherAssembly("AssemblyName")]` on the base type or `RegisterSubtypeAssembly(assembly)` on the builder for an assembly loaded at runtime, **and** unsafe name-based resolution (`NameBasedResolutionMode.Unsafe` / `AllowUnsafeNameBasedResolution()`). A subtype declaring its own discriminator value with `[KnownSubTypeOf(typeof(Base), "value")]` is an explicit mapping and works with `RegisterSubtypeAssembly` alone; the Newtonsoft version has neither mechanism.
+- Deeply nested graphs need `MaxDepth` about one level higher than with the Newtonsoft/plain serialization when using the **generator**: its write path round-trips the payload through a `JsonDocument` to inject the discriminator, which consumes one depth level. (A 64-level chain requires `MaxDepth = 66` instead of 65.) The converter's write path is streamed (`Utf8JsonReader`) and does not need the extra level.
+- Name-based type resolution is not arbitrary. Without an explicit mapping, the converter resolves either through an application-supplied resolver (`ResolveSubtypeBy(...)` on the builder / `ResolverType` on the attribute) or, when no resolver is configured, only types explicitly self-declared with `[KnownSubTypeOf(typeof(Base))]` and found by type name in the base type's assembly or an assembly named by `[KnownSubTypeOtherAssembly("AssemblyName")]` / registered with `RegisterSubtypeAssembly(assembly)`. A subtype declaring its own discriminator value with `[KnownSubTypeOf(typeof(Base), "value")]` is an explicit mapping and works with `RegisterSubtypeAssembly` alone. The Newtonsoft version has neither mechanism.
 - `JsonNamingPolicy` and `PropertyNameCaseInsensitive` are respected when matching the discriminator property, and `JsonStringEnumConverter` is respected when mapping discriminator values. Note that `JsonStringEnumConverter` (.NET 8) does **not** honor `[EnumMember(Value = ...)]` — use enum names or `[JsonStringEnumMemberName]` (.NET 9+).
+- The discriminator is read from anywhere in the object. Native `[JsonDerivedType]` polymorphism requires its `$type` property first, unless you opt into `JsonSerializerOptions.AllowOutOfOrderMetadataProperties`.
 - Dotted or nested discriminator property paths (e.g. `"nested.property"`) are supported.
 - **Fallback paths**: serializing the base type itself (rather than a subtype) and deserializing an unknown discriminator back to the base use a reflection-based writer/reader, because the base type's contract is owned by the converter (`System.Text.Json` exposes no property metadata for converter-owned types). `[JsonPropertyName]`, `[JsonIgnore]` (including `JsonIgnoreCondition`), the naming policy and `DefaultIgnoreCondition` are honored; per-property `[JsonConverter]`, `[JsonInclude]` fields, `required` members and parameterized constructors are not supported on these two paths.
-- **Performance**: writing an object with a discriminator serializes it once, then re-parses the JSON (`JsonDocument`) to inject the discriminator property, so payloads spend roughly 2-3x their size in temporary memory on the write path. This is the cost of the converter architecture and of the `MaxDepth + 1` note above.
+- **Performance**: the generator writes an object with a discriminator by serializing it once and re-parsing the JSON (`JsonDocument`) to inject the discriminator property, so payloads spend roughly 2-3x their size in temporary memory on the write path. This is the cost of the generator's architecture and of the `MaxDepth + 1` note above. The converter's write path is streamed instead.
 - **Security**: see the [security section](#security) at the bottom of this section. It applies to both packages; the only difference is the set of assemblies searched for a name-based hit.
 - The property-presence builder (`JsonSubtypesWithPropertyConverterBuilder`) registers subtypes by property name, so two subtypes cannot share the same property name through the builder (use `[KnownSubTypeWithProperty]` attributes for that case).
 
 ### Security
 
-Name-based subtype resolution is now **opt-in**. By default, when no subtype mapping is declared at all (no `[KnownSubType]` attribute, no `RegisterSubtype` builder call), the converter does **not** resolve a concrete type from the discriminator string: deserialization falls back to the configured fallback subtype or base type and fails if the base type is abstract or an interface, instead of instantiating an arbitrary assignable type. To restore the previous behavior, opt in explicitly:
+Name-based subtype resolution is **not** arbitrary type-name activation:
 
-- **Newtonsoft.Json**: pass `NameBasedResolutionMode.Unsafe` as the third constructor argument — `[JsonConverter(typeof(JsonSubtypes), "Kind", NameBasedResolutionMode.Unsafe)]` — or call `AllowUnsafeNameBasedResolution()` on the builder. Referencing `Unsafe` (or the obsolete builder method) emits a build warning.
-- **System.Text.Json**: set `NameBasedResolution = NameBasedResolutionMode.Unsafe` on the attribute, or call `AllowUnsafeNameBasedResolution()` on the builder. Referencing `Unsafe` (or the obsolete builder method) emits a build warning.
+- **System.Text.Json (`JsonSubTypes.Text.Json` 1.0)**: when no explicit subtype mapping is declared, an optional application resolver receives a `SubtypeResolutionContext` (parent type, discriminator property name, presence flag, normalized value, raw `JsonElement`, configured fallback subtype, serializer options) and returns a concrete assignable subtype, or `null` to leave the value unresolved (the configured fallback then applies). The resolver is also invoked when the discriminator property is missing (`HasDiscriminator = false`). Configure it with `JsonSubtypesConverterBuilder.ResolveSubtypeBy(...)` (only `Build()`, not `BuildResolver()`) or `JsonSubTypeConverterAttribute.ResolverType` (a type implementing `ISubtypeResolver` with a public parameterless constructor; requires a discriminator property name). Without a resolver, only types explicitly decorated with `[KnownSubTypeOf(typeof(Base))]` are matched by type name in the base type's assembly or an assembly named by `[KnownSubTypeOtherAssembly]` / registered with `RegisterSubtypeAssembly`. Arbitrary assignable types are never resolved by name. Declaring any explicit mapping switches the converter to that mapping, even when no entry matches; the resolver/name path is never used then.
+- **Newtonsoft.Json**: name-based resolution remains opt-in via `NameBasedResolutionMode.Unsafe` as the third `JsonConverter` argument (`[JsonConverter(typeof(JsonSubtypes), "Kind", NameBasedResolutionMode.Unsafe)]`) or `AllowUnsafeNameBasedResolution()` on the builder; `Unsafe` emits a build warning. It turns the discriminator string into a type name in the base type's assembly and can instantiate any assignable type there.
 
-When opted in, the converter turns the JSON discriminator string into a type name and instantiates the matching type. Declaring a mapping at all switches the converter to that mapping, even when no entry matches; the name-based path is never used then.
-
-Only types assignable from the polymorphic base type can be resolved, but any such type present in the base type's assembly (for Newtonsoft.Json) or in that assembly plus any assembly named by a `[KnownSubTypeOtherAssembly]` attribute on the base type (for `System.Text.Json`) can be instantiated with attacker-controlled JSON. Do **not** expose a name-based hierarchy to untrusted JSON without validating the payload upstream; prefer explicit `[KnownSubType]` or builder mappings whenever the discriminator can come from outside your own code.
+For the STJ resolver, the discriminator value and element come from the JSON payload: implementations must only return types from an application-controlled policy (allowlist, registry, …), never `Type.GetType(discriminator)` directly. The resolver result is validated (assignable, concrete, not an open generic). Do **not** expose a name-based hierarchy to untrusted JSON without validating the payload upstream; prefer explicit `[KnownSubType]` or builder mappings whenever the discriminator can come from outside your own code.
 
 ### Which engine should I use?
 
@@ -445,7 +444,7 @@ Only types assignable from the polymorphic base type can be resolved, but any su
 
 1. **Converter (`Build()`)** — the full-featured runtime engine and the right default for non-AOT applications.
 2. **Resolver (`BuildResolver()`)** — the thin native bridge: simplest and fastest, but limited to the subset the native contract model can express.
-3. **Generator (`JsonSubTypes.Text.Json.Aot`)** — a Roslyn source generator emitting compiled converters: the Native AOT answer, with routing compiled instead of reflected.
+3. **Generator (`JsonSubTypes.Text.Json.Aot`)** — a Roslyn source generator emitting compiled converters: the Native AOT answer, with routing compiled instead of reflected. Note: this still runs in `System.Text.Json`'s metadata mode, not its fast-path mode — `System.Text.Json` only fast-paths types it has no custom converter for.
 
 **The decisive difference is not speed, it is when the hierarchy is known:**
 
@@ -471,7 +470,7 @@ Benchmarked with BenchmarkDotNet (`JsonSubTypes.Benchmarks`, .NET 10); the metho
 
 - **Resolver (`BuildResolver()`)** is the fastest: it delegates to `System.Text.Json` native polymorphism, with no `JsonDocument` round-trip and no reflection per call.
 - **Generator (`JsonSubTypes.Text.Json.Aot`)** beats the runtime converter on deserialization and allocates far less (compiled routing instead of per-call converter scans). Its Native AOT steady state is comparable to (slightly slower than) JIT; its real advantage is trimming compatibility and startup time.
-- **Converter (`Build()`)** is the slowest of the three: it keeps the `JsonDocument` round-trip and adds runtime type resolution. It is the only engine for hierarchies whose subtypes are only known at runtime.
+- **Converter (`Build()`)** is the slowest of the three: it adds runtime type resolution (converter scans, mapping lookups) to a streamed write path. It is the only engine for hierarchies whose subtypes are only known at runtime.
 - **Newtonsoft.Json (`JsonSubTypes`)** is slower and allocates several times more than the STJ converter on the same scenarios.
 
 Reproduce the measurements yourself with `dotnet run -c Release --project JsonSubTypes.Benchmarks -- --filter "*"` (a native compiler is needed for the Native AOT job; see [PERFORMANCE.md](PERFORMANCE.md)).
@@ -519,7 +518,7 @@ var json = JsonSerializer.Serialize<Shape>(new Circle { Radius = 2 }, options);
 ```
 ### Property-based and mutation tests
 
-`JsonSubTypes.Text.Json.Tests` contains FsCheck property-based tests (`FsCheckPropertyTests.cs` for the converter core and `PluginPatternPropertyTests.cs` for the plugin pattern) and a Stryker.NET configuration (`stryker-config.json`). Mutation testing is configured to fail below a 90% mutation score:
+`JsonSubTypes.Text.Json.Tests` contains FsCheck property-based tests (`FsCheckPropertyTests.cs` for the converter core, `PluginPatternPropertyTests.cs` for the plugin pattern, `StreamedWritePropertyTests.cs` for the streamed discriminator write and `SubtypeResolverTests.cs` for the resolver API) and a Stryker.NET configuration (`stryker-config.json`). Mutation testing is configured to fail below a 90% mutation score:
 
 ```bash
 dotnet tool restore
