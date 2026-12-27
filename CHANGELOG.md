@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### JsonSubTypes.Text.Json.Aot
+#### Fixed
+- The generator no longer crashes with `CS8785` (`IndexOutOfRangeException`) when an attribute argument fails to bind (e.g. an inaccessible discriminator enum); Roslyn's own diagnostic on the attribute is reported instead.
+#### Added
+- `JSTAOT004` error: base types that a generated top-level converter cannot name (`private`/`protected`/`private protected`, `file`-local, open generic, static) now produce one explicit diagnostic instead of cascading C# accessibility/type errors.
+
 ## [1.0.1] - 2026-12-27
 
 ### JsonSubTypes.Text.Json.Aot

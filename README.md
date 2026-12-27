@@ -268,7 +268,7 @@ with its own callback keeps its own). The same API is available on
 
 ## System.Text.Json variant
 
-> **Status: stable (`1.0.0`; `JsonSubTypes.Text.Json.Aot` `1.0.1`).** The package is covered by unit tests, FsCheck property-based tests and Stryker.NET mutation testing (324 converter tests, 79 generator tests and 86 generated-converter tests; mutation testing is gated at a 90% break threshold).
+> **Status: stable (`1.0.0`; `JsonSubTypes.Text.Json.Aot` `1.0.1`).** The package is covered by unit tests, FsCheck property-based tests and Stryker.NET mutation testing (324 converter tests, 97 generator tests and 86 generated-converter tests; mutation testing is gated at a 90% break threshold).
 
 A variant of the library for `System.Text.Json` (.NET 8+) is available in the `JsonSubTypes.Text.Json` namespace and package. It supports the same attribute-driven and builder-driven API, adapted to `System.Text.Json` idioms.
 

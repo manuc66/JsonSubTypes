@@ -20,6 +20,7 @@ namespace JsonSubTypes.Text.Json.Aot
         private const string DiagnosticId = "JSTAOT001";
         private const string DuplicateDiscriminatorDiagnosticId = "JSTAOT002";
         private const string PresenceModeIgnoresValueDiagnosticId = "JSTAOT003";
+        private const string UnsupportedBaseDiagnosticId = "JSTAOT004";
 
         // Matches an attribute by its declaring namespace and short name, so a
         // homonymous attribute from another library is never mistaken for the one
@@ -59,6 +60,15 @@ namespace JsonSubTypes.Text.Json.Aot
                 DiagnosticSeverity.Warning,
                 isEnabledByDefault: true);
 
+        private static readonly DiagnosticDescriptor UnsupportedBase =
+            new(
+                UnsupportedBaseDiagnosticId,
+                "Base type not supported by JsonSubTypes.Text.Json.Aot",
+                "No converter can be generated for base type '{0}': {1}",
+                "JsonSubTypes.Text.Json.Aot",
+                DiagnosticSeverity.Error,
+                isEnabledByDefault: true);
+
         public void Initialize(IncrementalGeneratorInitializationContext context)
         {
             IncrementalValuesProvider<INamedTypeSymbol> baseTypes = context.SyntaxProvider
@@ -77,8 +87,15 @@ namespace JsonSubTypes.Text.Json.Aot
                 List<BaseTypeInfo> bases = [];
                 foreach (ISymbol? symbol in types.Distinct(SymbolEqualityComparer.Default))
                 {
-                    INamedTypeSymbol? baseType = (INamedTypeSymbol?)symbol;
-                    bases.Add(BuildBaseTypeInfo(baseType!, spc));
+                    INamedTypeSymbol baseType = (INamedTypeSymbol)symbol!;
+                    if (TryGetUnsupportedBaseReason(baseType, out string reason))
+                    {
+                        spc.ReportDiagnostic(Diagnostic.Create(UnsupportedBase,
+                            baseType.Locations.FirstOrDefault(), baseType.ToDisplayString(), reason));
+                        continue;
+                    }
+
+                    bases.Add(BuildBaseTypeInfo(baseType, spc));
                 }
 
                 List<BaseTypeInfo> generated =
@@ -188,6 +205,51 @@ namespace JsonSubTypes.Text.Json.Aot
             return info;
         }
 
+        // A generated converter is a top-level type in a separate source file and the
+        // registry exposes it through a static field. Only types visible from top-level
+        // code in the same assembly (public / internal / protected internal) can be named,
+        // and the emitted converter cannot carry open type parameters or target a static
+        // or value type.
+        private static bool TryGetUnsupportedBaseReason(INamedTypeSymbol baseType, out string reason)
+        {
+            if (baseType.IsFileLocal)
+            {
+                reason = "file-local types are not visible from a generated top-level converter; use 'internal' instead";
+                return true;
+            }
+
+            for (ISymbol? symbol = baseType; symbol != null; symbol = symbol.ContainingType)
+            {
+                if (symbol.DeclaredAccessibility is not
+                    (Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal))
+                {
+                    reason = "the base type is less accessible than 'internal', so a generated top-level converter cannot name it; make it at least 'internal'";
+                    return true;
+                }
+            }
+
+            if (baseType.IsStatic)
+            {
+                reason = "static classes cannot be instantiated or used as a polymorphic base";
+                return true;
+            }
+
+            if (!baseType.IsReferenceType)
+            {
+                reason = "value types cannot be polymorphic bases";
+                return true;
+            }
+
+            if (baseType.TypeParameters.Length > 0 || (baseType.ContainingType?.TypeParameters.Length ?? 0) > 0)
+            {
+                reason = "open generic base types are not supported by the generated converter";
+                return true;
+            }
+
+            reason = "";
+            return false;
+        }
+
         // Generated converters are top-level types in the consuming assembly. Their
         // accessibility must not exceed the base type's effective accessibility, which
         // is the narrowest accessibility of the type itself and its containing types.
@@ -256,12 +318,15 @@ namespace JsonSubTypes.Text.Json.Aot
         private static void ProcessKnownSubType(AttributeData attr, BaseTypeInfo info, SourceProductionContext spc,
             CancellationToken cancellationToken)
         {
-            ITypeSymbol? subtype = attr.ConstructorArguments[0].Value as ITypeSymbol;
-            if (subtype == null)
+            // When an attribute argument fails to bind (e.g. an inaccessible enum
+            // discriminator), Roslyn keeps AttributeClass but provides no constructor
+            // arguments. Bail out and let Roslyn report the error on the attribute.
+            if (attr.AttributeConstructor is null || attr.ConstructorArguments.Length < 2 ||
+                attr.ConstructorArguments[0].Value is not ITypeSymbol subtype)
             {
                 return;
             }
-            
+
             if (info.DiscriminatorPropertyName == null)
             {
                 // presence mode ignores value registrations; say so instead of staying silent
@@ -293,13 +358,15 @@ namespace JsonSubTypes.Text.Json.Aot
             cancellationToken.ThrowIfCancellationRequested();
             spc.ReportDiagnostic(Diagnostic.Create(UnsupportedDiscriminator,
                 attr.ApplicationSyntaxReference?.GetSyntax(cancellationToken).GetLocation(),
-                attr.ConstructorArguments[1].Type?.Name ?? "null",
+                attr.ConstructorArguments.Length > 1 ? attr.ConstructorArguments[1].Type?.Name ?? "null" : "null",
                 subtype.Name));
         }
 
         private static void ProcessKnownSubTypeWithProperty(AttributeData attr, BaseTypeInfo info)
         {
-            if (attr.ConstructorArguments[0].Value is not ITypeSymbol subtype || attr.ConstructorArguments[1].Value is not string propertyName)
+            if (attr.AttributeConstructor is null || attr.ConstructorArguments.Length < 2 ||
+                attr.ConstructorArguments[0].Value is not ITypeSymbol subtype ||
+                attr.ConstructorArguments[1].Value is not string propertyName)
             {
                 return;
             }
@@ -324,7 +391,8 @@ namespace JsonSubTypes.Text.Json.Aot
 
         private static void ProcessFallbackSubType(AttributeData attr, BaseTypeInfo info)
         {
-            if (attr.ConstructorArguments[0].Value is ITypeSymbol fallback)
+            if (attr.AttributeConstructor is not null && attr.ConstructorArguments.Length > 0 &&
+                attr.ConstructorArguments[0].Value is ITypeSymbol fallback)
             {
                 info.FallbackFullyQualifiedName = fallback.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             }
