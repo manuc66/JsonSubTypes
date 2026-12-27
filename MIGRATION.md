@@ -2,7 +2,7 @@
 
 How to move between the packages and engines. Each section shows the same scenario before and after, and lists what actually changes in behaviour — not what would be nice to change.
 
-## Migrating to JsonSubTypes 3.0.0 / JsonSubTypes.Text.Json 1.0.0-rc.5
+## Migrating to JsonSubTypes 3.0.0 / JsonSubTypes.Text.Json 1.0.0
 
 ### Name-based subtype resolution is now opt-in
 
