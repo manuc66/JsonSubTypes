@@ -17,13 +17,24 @@ jobs:
       # not cover tags), so gate publishing on the tagged commit's CI checks.
       # This job's own check run is necessarily in_progress while the gate runs,
       # so it is excluded by name: counting it would make the gate fail every time.
-      - name: Fail if CI checks did not pass on the tagged commit
+      # A tag push triggers this workflow at the same time as the Build workflow,
+      # so the check runs on the tagged commit are usually still in_progress when
+      # this job starts. Wait for them to finish before judging their conclusions.
+      - name: Wait for CI checks and fail if any did not pass on the tagged commit
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           JOB: ${{ github.job }}
         run: |
-          others=$(gh api repos/${{ github.repository }}/commits/${{ github.sha }}/check-runs --jq '.check_runs' | jq -c --arg me "$JOB" '[.[] | select(.name != $me)]')
-          echo "$others" | jq -e 'length > 0' > /dev/null || { echo "No CI check runs found for ${{ github.sha }}"; exit 1; }
+          for attempt in $(seq 1 60); do
+            others=$(gh api repos/${{ github.repository }}/commits/${{ github.sha }}/check-runs --jq '.check_runs' | jq -c --arg me "$JOB" '[.[] | select(.name != $me)]')
+            echo "$others" | jq -e 'length > 0' > /dev/null || { echo "No CI check runs found for ${{ github.sha }}"; exit 1; }
+            pending=$(echo "$others" | jq -r '[.[] | select(.status != "completed")] | length')
+            if [ "$pending" -eq 0 ]; then
+              break
+            fi
+            echo "Waiting for $pending CI check run(s) to complete (attempt $attempt/60)..."
+            sleep 15
+          done
           echo "$others" | jq -e 'all(.[]; .status == "completed" and .conclusion == "success")' > /dev/null \
             || { echo "CI checks not all green for ${{ github.sha }}:"; echo "$others" | jq -r '.[] | "\(.name): \(.status)/\(.conclusion)"'; exit 1; }
           echo "All CI checks passed for ${{ github.sha }}"
